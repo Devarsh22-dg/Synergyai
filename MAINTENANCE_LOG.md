@@ -811,6 +811,79 @@ only once it is actually decided.
 
 ---
 
+## 2026-11-30
+
+**Committed**
+
+Nothing committed tonight besides this log entry.
+
+**Worth knowing**
+
+- No code change made. `synergyai_app.py`, `agent.py`, `auth.py`, `db.py`, and
+  `theme.py` are unchanged since `d32df9f` (2026-11-19) — now eleven
+  consecutive quiet nights; confirmed with `git diff d32df9f..HEAD --stat`,
+  which shows only `MAINTENANCE_LOG.md` touched by the eleven intervening
+  commits.
+- Fresh container again (no Python dependencies pre-installed); installed
+  `requirements.txt` into a scratch venv and ran both `python3 -m py_compile
+  synergyai_app.py agent.py auth.py db.py theme.py` and `python3
+  evals/run_evals.py --dry-run` against the real pinned packages — both
+  passed clean (7 fixtures loaded), no API calls made. Verified with `pip
+  list --format=freeze` that every installed package version is an exact
+  match for its `requirements.txt` pin (no resolver substitutions).
+- Ran a fresh AST import scan over `synergyai_app.py`, `agent.py`, `theme.py`,
+  `auth.py`, and `db.py` against `requirements.txt`: every third-party
+  import resolves to a pinned package; the rest are local modules or stdlib
+  — no drift.
+- Grepped `synergyai_app.py`, `agent.py`, and `theme.py` for common bug
+  shapes not already named in any open item (bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded `API_KEY = "..."`/`SECRET =
+  "..."`/`PASSWORD = "..."` literals, `TODO`/`FIXME`/`XXX`/`HACK` markers):
+  none found.
+- Grepped the whole repo for stale `otp_email.py` references: none found
+  outside this log's own history of making that same check.
+- `evals/LEARNED.md` still has no entries — no confirmed AI-output
+  regression to act on. `evals/latest_report.md` is still the stale
+  2026-08-18 report, unaffected by tonight's checks.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API: the
+  most recent run is still #75 (2026-10-15, `conclusion: failure`), with
+  nothing since — consistent with the `schedule` trigger remaining disabled
+  per the 2026-10-15 decision. No change to the already-open item's status.
+- Given eleven consecutive nights of unchanged code and ten prior independent
+  thorough reviews turning up nothing new, tonight's review was again
+  delegated to a forked sub-review (a fresh, independent end-to-end read of
+  `synergyai_app.py`, `agent.py`, `theme.py`, and `requirements.txt`,
+  explicitly cross-checked against every entry in the Open items list) rather
+  than done as a direct read in this session, to keep the large read out of
+  this session's own context. It confirmed every pattern it noticed matches
+  an entry already tracked above and surfaced one additional low-severity
+  observation it judged not worth a new top-level entry, logged here for the
+  record rather than silently dropped: ScopeBot's `update_project_field` tool
+  handler (`synergyai_app.py` ~line 3021-3032) writes the AI-supplied `value`
+  straight into `proj["description"]` or `proj["client"]` with no length cap,
+  unlike every UI widget that writes to those same two fields (both capped
+  at `max_chars=MAX_CHARS`). This is a distinct entry point into the same
+  "no `max_chars`" tradeoff already open from 2026-10-14 (that item covers
+  direct user typing, not an AI-tool-call path) and the `client` half
+  additionally overlaps the 2026-10-07 "client field never read anywhere"
+  item — practical impact is low (`client` is unused downstream regardless;
+  every reader of `description` truncates its own copy to `MAX_CHARS` before
+  any AI call, so the only real effect is unbounded session-state memory,
+  not a prompt-size or correctness issue) — so not added as a fresh Open
+  item, just folded into the existing 2026-10-14 tradeoff's scope for
+  whoever eventually decides it.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened or
+  edited by this session (note: `auth.py` was opened for the `py_compile`
+  check above only — a syntax check, not a read-or-edit review of its
+  contents or logic).
+
+No new items added to the Open items list tonight — nothing surfaced that
+wasn't already tracked above (the `update_project_field` observation above
+is folded into the existing 2026-10-14 item's scope rather than logged as a
+separate one).
+
+---
+
 ## 2026-11-29
 
 **Committed**
