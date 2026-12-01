@@ -811,6 +811,55 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-01
+
+**Committed**
+
+Nothing committed tonight besides this log entry.
+
+**Worth knowing**
+
+- No code change made. `synergyai_app.py`, `agent.py`, `auth.py`, `db.py`, and
+  `theme.py` are unchanged since `d32df9f` (2026-11-19) — now twelve
+  consecutive quiet nights; confirmed with `git diff d32df9f..HEAD --stat`,
+  which shows only `MAINTENANCE_LOG.md` touched by the twelve intervening
+  commits.
+- Fresh container again (no Python dependencies pre-installed); installed
+  `requirements.txt` into a scratch venv and ran both `python3 -m py_compile
+  synergyai_app.py agent.py theme.py` and `python3 evals/run_evals.py
+  --dry-run` against the real pinned packages — both passed clean (7
+  fixtures loaded), no API calls made.
+- Independently ran an AST import scan over `synergyai_app.py`, `agent.py`,
+  and `theme.py` against `requirements.txt`: every third-party import
+  (`PIL`/Pillow, `anthropic`, `bs4`/beautifulsoup4, `docx`/python-docx,
+  `openpyxl`, `pandas`, `pptx`/python-pptx, `pypdf`, `requests`, `streamlit`)
+  resolves to a pinned package; everything else is stdlib or a local module.
+  No drift.
+- `evals/LEARNED.md` still has no entries — no confirmed AI-output
+  regression to act on. `evals/latest_report.md` is still the stale
+  2026-08-18 report.
+- Re-checked the Nightly Evals GitHub Action directly via the GitHub API:
+  the workflow itself shows `state: active`, but the most recent run is
+  still #75 (2026-10-15, `conclusion: failure`), with nothing newer — no
+  change to the already-open item's status.
+- Tonight's full code review was delegated to a forked sub-review again (an
+  independent end-to-end read of `synergyai_app.py`, `agent.py`, `theme.py`,
+  and `requirements.txt`, explicitly cross-checked against every entry in
+  the Open items list), to keep the large read out of this session's own
+  context. It found nothing new: every pattern it noticed maps to an
+  already-open item. Checked and clean: bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded `API_KEY`/`SECRET`/`PASSWORD`
+  literals, `TODO`/`FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py`
+  references.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited by this session or the sub-review (the sub-review explicitly
+  confirmed it did not open `auth.py`/`db.py` at all).
+
+No new items added to the Open items list tonight — nothing surfaced that
+wasn't already tracked above.
+
+---
+
 ## 2026-11-30
 
 **Committed**
