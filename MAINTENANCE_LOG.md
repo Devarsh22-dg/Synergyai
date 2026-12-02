@@ -809,6 +809,112 @@ only once it is actually decided.
   needing tuning once watched against a real key, recommend deciding this
   alongside that live-verification pass rather than patching it blind.
 
+- **ScopeBot's chat reply text is silently overwritten, not combined, if the
+  model emits more than one tool-use block in a single turn** (raised
+  2026-12-02). `synergyai_app.py` ~lines 2999-3032: inside `for call in
+  tool_uses:`, each branch (`queue_jobs`, `ask_clarifying_question`,
+  `update_project_field`) reassigns the single `reply` variable with no
+  accumulation across iterations. The Anthropic API permits a response to
+  contain multiple `tool_use` blocks in one turn, and `chat_with_bot`'s call
+  (`call_chat_with_tools`) passes no `tool_choice` constraint limiting the
+  model to one — so a request like "update the project status to In
+  Progress and then draft the BRD" could have the model call both
+  `update_project_field` and `queue_jobs` in the same response; whichever
+  branch runs last wins, and the other tool's explanatory text (e.g.
+  `queue_jobs`'s "Here's what I'd run... confirm below") is silently
+  dropped from the chat bubble even though the underlying state change
+  (the field update, or `pending_jobs`) still happens correctly. Distinct
+  from the already-open "ScopeBot's tool-calling is not yet verified
+  against the live API" item (2026-11-18): that one is about what the
+  *model* decides to plan; this is a bug in the *display* layer, present
+  for any multi-tool-use response regardless of what's planned. Whether the
+  model actually emits multiple tool-use blocks for a single ScopeBot turn
+  in practice is unverified for the same reason that item is open (no live
+  API key exercised yet), and the right fix (concatenate all replies in
+  order? show only the first? only the last substantive one?) is a UX
+  judgment call, not a mechanical patch — recommend deciding alongside the
+  live-API verification pass and the 2026-11-19 job-chaining executor bug,
+  since all three sit in the same ScopeBot code path and verification
+  session.
+
+- **`agent.py`'s module-level `PROJECT_STATUSES` constant (line 43) is
+  unreferenced dead code** (raised 2026-12-02). Confirmed via grep that
+  nothing in `agent.py` or `synergyai_app.py` ever reads
+  `agent.PROJECT_STATUSES` — `synergyai_app.py` has its own separate,
+  currently-identical copy (line 46) and uses only that one, both for the
+  project-status dropdown (~line 2011-2012) and for `update_project_field`'s
+  validation (~line 3026-3027). Not a live bug today (the two lists'
+  values match), but it's a duplicate that could silently drift from the
+  real list if only one copy is ever edited, and dead code is itself worth
+  removing. A trivial one-line deletion with zero behavior change, but
+  "remove this dead code" doesn't fit squarely inside tonight's five
+  fix-categories (bug / missing error handling / UX polish / requirements
+  drift / contained security hygiene), so left for Devarsh's call rather
+  than swept out unilaterally.
+
+---
+
+## 2026-12-02
+
+**Committed**
+
+Nothing committed tonight besides this log entry.
+
+**Worth knowing**
+
+- No code change made. `synergyai_app.py`, `agent.py`, `auth.py`, `db.py`, and
+  `theme.py` are unchanged since `d32df9f` (2026-11-19) — now thirteen
+  consecutive quiet nights; confirmed with `git diff d32df9f..HEAD --stat`,
+  which shows only `MAINTENANCE_LOG.md` touched by the thirteen intervening
+  commits.
+- Fresh container again (no Python dependencies pre-installed); installed
+  `requirements.txt` into a scratch venv and ran both `python3 -m py_compile
+  synergyai_app.py agent.py auth.py db.py theme.py` and `python3
+  evals/run_evals.py --dry-run` against the real pinned packages — both
+  passed clean (7 fixtures loaded), no API calls made. Verified with `pip
+  list --format=freeze` that every installed package version is an exact
+  match for its `requirements.txt` pin (no resolver substitutions).
+- Ran a fresh AST import scan over `synergyai_app.py`, `agent.py`, `theme.py`,
+  `auth.py`, and `db.py` against `requirements.txt`: every third-party
+  import resolves to a pinned package; the rest are local modules or stdlib
+  — no drift.
+- Grepped `synergyai_app.py`, `agent.py`, and `theme.py` for common bug
+  shapes not already named in any open item (bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded `API_KEY = "..."`/`SECRET =
+  "..."`/`PASSWORD = "..."` literals, `TODO`/`FIXME`/`XXX`/`HACK` markers):
+  none found. Grepped the whole repo for stale `otp_email.py` references:
+  none found outside this log's own history of making that same check.
+- `evals/LEARNED.md` still has no entries — no confirmed AI-output
+  regression to act on. `evals/latest_report.md` is still the stale
+  2026-08-18 report.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API: the
+  most recent run is still #75 (2026-10-15, `conclusion: failure`), with
+  nothing since — consistent with the schedule trigger remaining disabled
+  per the 2026-10-15 decision. No change to the already-open item's status.
+- Tonight's full code review was delegated to a forked sub-review (an
+  independent end-to-end read of `synergyai_app.py` and `agent.py`,
+  `theme.py` skimmed, and `requirements.txt`, explicitly cross-checked
+  against every entry in the Open items list), to keep the large read out
+  of this session's own context. It surfaced two findings genuinely new
+  to the log — both added to the Open items list above rather than fixed:
+  ScopeBot's chat reply being silently overwritten (not combined) when the
+  model emits multiple tool-use blocks in one turn, and an unreferenced
+  dead-code copy of `PROJECT_STATUSES` in `agent.py`. Neither fit tonight's
+  "safe, narrowly-scoped, no judgment call" bar: the first needs a UX
+  decision (and the same live-API verification the existing ScopeBot items
+  are waiting on) and the second, while a zero-risk one-line removal,
+  doesn't fit any of the five fix categories the routine is scoped to, so
+  it's flagged rather than swept out unilaterally. Every other pattern it
+  noticed matched an already-open item.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited by this session or the sub-review (the sub-review explicitly
+  confirmed it never opened `auth.py`/`db.py`, and only grepped other
+  files' comments that mention the string "auth.py" in prose).
+
+Two new items added to the Open items list tonight (see above): ScopeBot's
+reply-overwriting-on-multiple-tool-calls bug, and the unreferenced
+`agent.py` `PROJECT_STATUSES` dead code.
+
 ---
 
 ## 2026-12-01
