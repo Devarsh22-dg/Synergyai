@@ -1952,29 +1952,42 @@ def build_rtm_rows(proj):
     test_cases = proj.get("test_cases", [])
     prioritization = proj.get("prioritization") or []
 
-    rows = []
-    for s in stories:
-        req_label = _blank_or_value(s.get("requirement"))
-        story_label = _blank_or_value(s.get("user_story"))
-        # Match a test case against the requirement label OR the user story text.
-        # generate_test_cases asks the model to echo the requirement label into
-        # related_story, but it is free text and often comes back phrased like
-        # the story instead ("As a user I want SSO..."), which shares almost no
-        # words with a terse requirement label ("Staff SSO authentication via
-        # Okta"). Scoring against both and taking the better one means a test
-        # case links on either phrasing rather than silently dropping out of the
-        # matrix — the RTM is the tab where a missing link is least visible.
-        related_tests = []
-        for tc in test_cases:
-            related = _blank_or_value(tc.get("related_story"))
-            if not related:
-                continue
+    # Assign each test case to the ONE story it best matches, rather than to
+    # every story that clears the threshold.
+    #
+    # Thresholding independently let a single test case land on several rows at
+    # once: _label_overlap divides by the shorter word set, so a terse
+    # related_story label ("Staff authentication via Okta SSO") scored 0.4
+    # against an unrelated long user story purely on common words ("staff",
+    # "via") and was attached there too. In a live run the Epic EHR row came
+    # back owning the three Okta SSO test cases, and one pair of test cases
+    # appeared on five separate rows. A traceability matrix that double-counts
+    # coverage is worse than one that misses a link, because it reads as
+    # verified when it is not.
+    best_story_for_test = {}
+    for idx, tc in enumerate(test_cases):
+        related = _blank_or_value(tc.get("related_story"))
+        if not related:
+            continue
+        best_i, best_score = None, 0.0
+        for i, story in enumerate(stories):
+            req_label = _blank_or_value(story.get("requirement"))
+            story_label = _blank_or_value(story.get("user_story"))
             score = max(
                 _label_overlap(req_label, related) if req_label else 0.0,
                 _label_overlap(story_label, related) if story_label else 0.0,
             )
-            if score >= RTM_MATCH_THRESHOLD:
-                related_tests.append(tc.get("test_id", ""))
+            if score > best_score:
+                best_i, best_score = i, score
+        if best_i is not None and best_score >= RTM_MATCH_THRESHOLD:
+            best_story_for_test.setdefault(best_i, []).append(tc.get("test_id", ""))
+
+    rows = []
+    for i, s in enumerate(stories):
+        req_label = _blank_or_value(s.get("requirement"))
+        story_label = _blank_or_value(s.get("user_story"))
+        related_tests = [t for t in best_story_for_test.get(i, []) if t]
+
         def _prio_score(p, _req=req_label, _story=story_label):
             label = _blank_or_value(p.get("requirement"))
             if not label:
@@ -1989,8 +2002,8 @@ def build_rtm_rows(proj):
             prio = None
         rows.append({
             "requirement": req_label,
-            "user_story": s.get("user_story", ""),
-            "test_cases": ", ".join(t for t in related_tests if t),
+            "user_story": story_label,
+            "test_cases": ", ".join(related_tests),
             "priority": prio.get("moscow_category", "") if prio else "",
             "status": "Drafted",
         })

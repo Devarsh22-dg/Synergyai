@@ -376,6 +376,55 @@ def rtm_checks():
         assert r["test_cases"] == "TC-1", f"test case not linked: {r}"
         assert r["priority"] == "Must Have", f"priority not linked: {r}"
 
+    def test_case_belongs_to_one_story_only():
+        """Reproduces a real production RTM: terse related_story labels scored
+        over threshold against unrelated long user stories on shared filler
+        words, so the Epic row owned the Okta SSO test cases and one pair of
+        test cases showed up on five rows at once."""
+        proj = app.default_project()
+        proj["stories"] = [
+            {"requirement": "Staff authentication via Okta SSO",
+             "user_story": ("As a clinical staff member, I want to log in to the intake "
+                            "application using my existing Okta SSO credentials, so that "
+                            "access remains governed by Harborview's identity policies.")},
+            {"requirement": "Epic EHR integration via HL7v2",
+             "user_story": ("As a clinical staff member, I want intake data to be "
+                            "automatically transmitted to Epic via HL7v2, so that patient "
+                            "records are updated in the EHR without manual re-entry.")},
+        ]
+        proj["test_cases"] = [
+            {"test_id": "TC-1", "related_story": "Staff authentication via Okta SSO"},
+            {"test_id": "TC-2", "related_story": "Staff authentication via Okta SSO"},
+            {"test_id": "TC-3", "related_story": "Epic EHR integration via HL7v2"},
+        ]
+        rows = app.build_rtm_rows(proj)
+        sso = rows[0]["test_cases"].split(", ") if rows[0]["test_cases"] else []
+        epic = rows[1]["test_cases"].split(", ") if rows[1]["test_cases"] else []
+        assert sso == ["TC-1", "TC-2"], f"SSO row: {sso}"
+        assert epic == ["TC-3"], f"Epic row: {epic}"
+        # The decisive property: no test case may appear on more than one row.
+        everywhere = sso + epic
+        assert len(everywhere) == len(set(everywhere)), f"duplicated across rows: {everywhere}"
+
+    def no_test_case_appears_twice():
+        proj = app.default_project()
+        proj["stories"] = [
+            {"requirement": f"Requirement number {i} about the registration workflow",
+             "user_story": (f"As a registration staff member, I want capability {i} in the "
+                            "intake application, so that the workflow is faster.")}
+            for i in range(6)
+        ]
+        proj["test_cases"] = [
+            {"test_id": f"TC-{i}", "related_story": f"Requirement number {i} about the registration workflow"}
+            for i in range(6)
+        ]
+        rows = app.build_rtm_rows(proj)
+        seen = []
+        for r in rows:
+            if r["test_cases"]:
+                seen += r["test_cases"].split(", ")
+        assert len(seen) == len(set(seen)), f"a test case landed on several rows: {seen}"
+
     def unrelated_not_linked():
         proj = app.default_project()
         proj["stories"] = [{"requirement": "Print quarterly invoices",
@@ -394,6 +443,8 @@ def rtm_checks():
         assert hi > lo, (hi, lo)
 
     for n, f in [("RTM links story to test case and priority", matches),
+                 ("RTM assigns a test case to one story only", test_case_belongs_to_one_story_only),
+                 ("RTM never repeats a test case across rows", no_test_case_appears_twice),
                  ("RTM does not link unrelated items", unrelated_not_linked),
                  ("RTM on empty project", empty_project),
                  ("RTM overlap scoring ranks correctly", overlap_scoring)]:
