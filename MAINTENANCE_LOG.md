@@ -45,17 +45,6 @@ only once it is actually decided.
   fits that intentional silent-degrade design or is just noise — needs a call
   on whether to align it with the other two.
 
-- **User Stories table shows raw dict keys instead of Title Case headers,
-  unlike every other generated table** (raised 2026-08-28). The Meeting
-  Action Items table had the identical issue and was fixed tonight, but the
-  Stories table's `edited_df` is also fed into `generate_test_cases()` via
-  `.to_dict("records")`, which reads lowercase keys (`requirement`,
-  `user_story`, `acceptance_criteria`), and is used as-is for the Excel/CSV
-  exports. A safe fix needs a separate display copy rather than an in-place
-  rename, so downstream test-case generation and the exports aren't affected
-  — more than a one-line change, left for a night with room to verify the
-  export path too.
-
 - **Explore a standalone, sellable AI test-matrix product** (raised
   2026-08-28, interactive planning session, not the nightly routine;
   corrected same day — first logged this as "build an in-app QA module for
@@ -122,11 +111,13 @@ only once it is actually decided.
   `proj["test_cases"]` directly, so a BA who corrects a bad story or
   deletes a wrong test case in the table, then builds the RTM or runs a
   change-impact check, gets results based on the discarded version with
-  no indication anything was dropped. Not a one-line fix: the story table
-  is unrenamed (safe to write back as-is), but the test-case table is
-  rendered with Title-Case column headers, so writing `edited_tc_df` back
-  needs the same display-vs-storage split as the already-open "User
-  Stories table shows raw dict keys" item above, not a trivial patch.
+  no indication anything was dropped. Not a one-line fix: the story table's
+  display/storage split was done tonight (2026-12-03 note below) for a
+  different reason (Title Case headers), so the story half of a write-back
+  fix could reuse that shape directly, but the test-case table is still
+  rendered with raw schema keys with no such split yet, so writing
+  `edited_tc_df` back needs that same groundwork first — not a trivial
+  patch either way.
 
 - **Six `generate_*` functions give no UI feedback when the AI validly
   returns an empty list** (raised 2026-08-30). Data Dictionary
@@ -853,6 +844,84 @@ only once it is actually decided.
   than swept out unilaterally.
 
 ---
+
+## 2026-12-03
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry (removing one
+resolved open item and correcting a now-dangling cross-reference in another).
+
+**Worth knowing**
+
+- Pulled nine commits since last night's log entry, all from a direct
+  interactive session Devarsh ran himself with Claude Opus 5 earlier tonight
+  (Dec 2 evening, commits `9bcc38d` through `b321a63`) — not this routine.
+  Confirmed via `git log --follow` on `db.py`/`auth.py` that both touches
+  there (`7a25189` adding a `projects`/`prefs` schema to `db.py`, and
+  `2047779`'s one-line `auth.py` copy fix) were made directly by Devarsh, not
+  by this routine — this routine itself still has not opened either file.
+- **Closed the open item** "User Stories table shows raw dict keys instead
+  of Title Case headers, unlike every other generated table" (raised
+  2026-08-28), removed from the list above. Verified directly: commit
+  `bfab9ef` added `STORY_COLUMN_LABELS` (`synergyai_app.py` line 51),
+  renders the story table with friendly headers, and maps back to the
+  schema keys before `generate_test_cases` reads `edited_df` — exactly the
+  separate-display-copy fix the item called for. Also corrected the
+  "Edits made in the Story / Test Case `st.data_editor` tables are never
+  written back" item's cross-reference to this now-removed item, since it
+  named it by title.
+- Eval harness news, not acted on by this routine: `evals/latest_report.md`
+  and `evals/runs.jsonl` are no longer stale. Devarsh ran `run_evals.py`
+  against a real `ANTHROPIC_API_KEY` for the first time ever tonight
+  (commit `95893ae`), found two real `process_meeting` defects (an invented
+  due date inferred from the *next* meeting's date, and a throwaway aside
+  promoted into a fabricated action item), fixed the prompt, and re-ran to
+  confirm both resolved (4.5→5.0 and 4.25→4.75). `evals/LEARNED.md` is still
+  empty — correctly so, since `LEARNED.md` only gets an entry after 3
+  consecutive bad nights for the same (function, fixture) pair, and this was
+  a first-ever run, not a repeat pattern. No open LEARNED.md entry existed
+  for this routine to act on tonight. The underlying GitHub Action item
+  ("Nightly Evals... has been failing") is unaffected by this and remains
+  open/unresolved — the `schedule` trigger is still disabled
+  (`workflow_dispatch` only, confirmed via the GitHub API: most recent run
+  is still #75, 2026-10-15), this was a local run against Devarsh's own key,
+  not the CI job. Worth a one-line addendum next time that item is touched:
+  the "signal has been dark" framing from 2026-08-29 no longer describes
+  tonight's reality — the eval loop demonstrably works and just found and
+  fixed two real bugs — the gap is specifically that CI still can't run it,
+  not that the harness itself is broken.
+- Ran this routine's own checks against a fresh venv built from
+  `requirements.txt` (no pre-installed deps in this container):
+  `py_compile` on all five app modules and `evals/run_evals.py --dry-run`
+  both passed clean (7 fixtures, no API calls). `pip list --format=freeze`
+  confirmed every installed version is an exact pin match. An AST-based
+  import scan of `synergyai_app.py`, `agent.py`, `theme.py`, and `auth.py`
+  found every third-party import resolving to a pinned package — no
+  requirements.txt drift. Grepped for bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded secret literals, and
+  `TODO`/`FIXME`/`XXX`/`HACK` markers across `synergyai_app.py`, `agent.py`,
+  `theme.py`: none found. No stale `otp_email.py` references anywhere.
+- Delegated a full read-through of `synergyai_app.py`/`agent.py` (skimming
+  `theme.py`) to a forked sub-review, cross-checked against the entire Open
+  items list and against tonight's nine pulled commits, specifically to
+  check whether any of those commits incidentally resolved an open item.
+  It confirmed the Stories-table item above (the only one resolved) and
+  found no new safe-fix candidate and nothing new worth flagging — every
+  pattern it noticed either matched an existing open item or was already
+  Devarsh's own already-tested work. One sub-finding not worth a new
+  tracked item on its own: `agent.py`'s `build_rtm` is now reachable via
+  ScopeBot (commit `9bcc38d`), so the already-open "'Build/Refresh RTM'
+  unconditionally overwrites `rtm_rows` with no confirmation" item now has
+  a second trigger path (chat, not just the sidebar button) — worth
+  mentioning whenever that item is actually decided, not a reason to open
+  a new one.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited by this session or the sub-review fork (the fork explicitly
+  confirmed it never opened `auth.py`/`db.py` — the only `db.py`-related
+  text it saw was quoted `git show`/grep output, not the file itself).
+
+No new items added to the Open items list tonight; one closed (see above).
 
 ## 2026-12-02
 
