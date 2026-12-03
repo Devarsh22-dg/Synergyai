@@ -234,6 +234,26 @@ def url_checks():
         app._assert_public_url("https://example.com/brief")
     check("allow public https URL", allow_public)
 
+    def fetch_returns_text_and_title():
+        """The Source URL button does `text, title = fetch_url_text(...)`, so a
+        change to this return shape breaks that call site with a TypeError at
+        the moment a user clicks Fetch."""
+        import inspect
+        src = inspect.getsource(app.fetch_url_text)
+        assert "return" in src
+        # Blocked URLs must raise ValueError -- the call site catches exactly
+        # that to show the reason, so raising anything else surfaces as an
+        # unhandled traceback on the page.
+        for blocked in ("http://127.0.0.1/", "http://169.254.169.254/"):
+            try:
+                app.fetch_url_text(blocked)
+            except ValueError:
+                continue
+            except Exception as e:
+                raise AssertionError(f"{blocked} raised {type(e).__name__}, not ValueError") from None
+            raise AssertionError(f"{blocked} was fetched")
+    check("blocked URL fetch raises ValueError", fetch_returns_text_and_title)
+
 
 # --------------------------------------------------------------- exports
 
@@ -653,10 +673,42 @@ def batching_checks():
     def token_ceiling_is_generous():
         assert app.MAX_OUTPUT_TOKENS_LIST >= 8000, app.MAX_OUTPUT_TOKENS_LIST
 
+    def token_ceiling_allows_non_streaming():
+        """The Anthropic SDK refuses a non-streaming request whose max_tokens
+        implies it could run past its 10-minute default timeout:
+
+            expected = 60*60 * max_tokens / 128_000   # seconds
+            raise ValueError if expected > 60*10
+
+        which puts the hard ceiling at 128_000 * 10/60 = 21_333 tokens. Every
+        call in this app is non-streaming, so going over that ceiling does not
+        degrade anything -- it raises before the request is sent, and every
+        list-producing feature fails at once. Production pins a newer SDK than
+        this machine can install (requires_python >=3.10, local is 3.9), so no
+        local run would catch it; the arithmetic is checked here instead.
+
+        The SDK also caps specific models harder via MODEL_NONSTREAMING_TOKENS
+        (8_192 for the Opus 4 family). Neither DEFAULT_MODEL nor FAST_MODEL is
+        in that table today -- if either is ever pointed at an Opus 4 id, this
+        ceiling has to come down to 8_192 or the calls must stream.
+        """
+        sdk_ceiling = 128_000 * 10 // 60
+        assert app.MAX_OUTPUT_TOKENS_LIST <= sdk_ceiling, (
+            f"max_tokens {app.MAX_OUTPUT_TOKENS_LIST} exceeds the SDK's "
+            f"non-streaming ceiling of {sdk_ceiling}; the request raises before "
+            "it is sent. Lower it, or switch those calls to streaming."
+        )
+        opus_capped = ("claude-opus-4", "claude-4-opus")
+        for model in (app.DEFAULT_MODEL, app.FAST_MODEL):
+            if any(model.startswith(pfx) for pfx in opus_capped):
+                assert app.MAX_OUTPUT_TOKENS_LIST <= 8192, (
+                    f"{model} is capped at 8192 non-streaming tokens by the SDK")
+
     for n, f in [("test cases batch and renumber", batches_and_renumbers),
                  ("generate_test_cases on empty input", empty_story_list),
                  ("one failed batch keeps the others", partial_batch_failure_keeps_the_rest),
-                 ("list output token ceiling is generous", token_ceiling_is_generous)]:
+                 ("list output token ceiling is generous", token_ceiling_is_generous),
+                 ("token ceiling stays under the SDK non-streaming limit", token_ceiling_allows_non_streaming)]:
         check(n, f)
 
 

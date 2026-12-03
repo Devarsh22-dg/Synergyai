@@ -312,8 +312,15 @@ MEETING_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string"},
-                    "owner": {"type": "string", "description": "Use 'Unassigned' if no owner is stated."},
-                    "due_date": {"type": "string", "description": "Use 'Not specified' if no date is stated."},
+                    "owner": {"type": "string", "description": "The person who committed to this, exactly as named in the transcript. Use 'Unassigned' if nobody took it on."},
+                    "due_date": {
+                        "type": "string",
+                        "description": (
+                            "The deadline ONLY if this action item was given one out loud. Use "
+                            "'Not specified' otherwise. Never carry a date over from another "
+                            "action item, a meeting date, or the next meeting's date."
+                        ),
+                    },
                 },
                 "required": ["action", "owner", "due_date"],
             },
@@ -2023,8 +2030,16 @@ def process_meeting(transcript_text):
         st.caption(f"Transcript was long — analyzing the first {MAX_CHARS:,} characters.")
     system = (
         "You are an assistant that turns raw meeting transcripts into structured minutes. "
-        "Extract a concise executive summary, key decisions, and action items with an owner "
-        "and due date if stated. Use 'Unassigned' / 'Not specified' rather than guessing."
+        "Extract a concise executive summary, key decisions, and action items.\n\n"
+        "Two rules matter more than completeness:\n"
+        "1. Record an owner or a due date ONLY when the transcript states it for that "
+        "specific item. Write 'Unassigned' or 'Not specified' instead. Do not infer a "
+        "deadline from the meeting's own date, from the next meeting's date, or from a "
+        "date attached to a different action item — an invented deadline is worse than "
+        "a blank one.\n"
+        "2. An action item is something a person actually committed to doing. Small talk, "
+        "asides and passing complaints are not action items, however actionable they sound. "
+        "Leave them out."
     ) + FORMATTING_GUIDANCE
     user_prompt = f"Meeting transcript:\n\n{truncated_text}"
     return call_structured(
