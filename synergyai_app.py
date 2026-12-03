@@ -1838,7 +1838,7 @@ def generate_test_cases(stories):
         all_cases.extend(cases)
 
     # Each batch numbers its own cases from TC-1, so IDs collide across batches.
-    # Renumber once at the end — the RTM and the Jira/ADO exports both key off
+    # Renumber once at the end — the RTM and the Excel/CSV exports both key off
     # test_id, and duplicate IDs there are worse than renumbered ones.
     for n, case in enumerate(all_cases, start=1):
         case["test_id"] = f"TC-{n}"
@@ -2183,7 +2183,7 @@ def chat_with_bot(history):
 # --- Role-Specific Functions ---
 
 def render_dashboard(proj, cp):
-    section_header("BA Dashboard", f"Summary view for {html.escape(cp)} in this session.")
+    section_header("BA Dashboard", f"Summary view for {html.escape(cp)}.")
 
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("User Stories Drafted", proj.get("stories_drafted", 0))
@@ -2206,9 +2206,14 @@ def render_dashboard(proj, cp):
     col9.metric("RTM Rows Tracked", len(proj.get("rtm_rows", [])))
     col10.metric("Change Requests Analyzed", len(proj.get("change_impact_history", [])))
 
+    # These counters live in the project dict, which is saved per user, so they
+    # now survive a refresh and a new sign-in. The caveat that remains is the
+    # storage backend: db.py is SQLite on a filesystem Streamlit Community
+    # Cloud wipes on every redeploy -- see that module's docstring.
     st.caption(
-        "These metrics reflect activity for this project in your current browser session only. "
-        "Tracking activity persistently across sessions/users would require a database backend."
+        "These metrics cover this project only, and are saved to your account. "
+        "On Streamlit Community Cloud they are cleared when the app is redeployed, "
+        "since its storage is not persistent."
     )
 
 

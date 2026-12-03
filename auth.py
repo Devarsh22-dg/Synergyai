@@ -32,7 +32,7 @@ USERNAME_RE = re.compile(r"^[a-zA-Z0-9_]{3,20}$")
 CAPABILITIES = [
     ("Elicitation Analysis", "Upload notes, transcripts, or documents and get ambiguities, missing NFRs, and stakeholder conflicts surfaced as a list of possible gaps."),
     ("Documentation Generator", "First-draft BRDs, FRDs, Use Cases, Data Dictionaries, and As-Is / To-Be process maps, exportable to Word, Excel, or Visio."),
-    ("Agile Story & Test Cases", "Turn requirements into user stories with Gherkin acceptance criteria, then derive test cases from them. Exports to Jira and Azure DevOps."),
+    ("Agile Story & Test Cases", "Turn requirements into user stories with Gherkin acceptance criteria, then derive test cases from them. Download as Excel or CSV for import into Jira or Azure DevOps."),
     ("Meeting Actionizer", "Raw transcript in, structured minutes out: decisions, action items, owners, and due dates."),
     ("Traceability & Change Impact", "Auto-linked Requirement to Story to Test Case matrix, plus impact analysis on incoming change requests."),
 ]
