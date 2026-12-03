@@ -1556,7 +1556,14 @@ def build_docx_from_markdown(title, markdown_text):
                 j += 1
 
             table = doc.add_table(rows=1, cols=len(headers))
-            table.style = "Light Grid Accent 1"
+            try:
+                table.style = "Light Grid Accent 1"
+            except KeyError:
+                # Style names come from the python-docx default template. If a
+                # future version drops or renames this one, an unstyled table
+                # is a far better outcome than the whole document export
+                # raising on the user's Download click.
+                pass
             for col, text in enumerate(headers):
                 cell = table.rows[0].cells[col]
                 cell.text = _strip_md_emphasis(text)
