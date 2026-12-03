@@ -1866,6 +1866,11 @@ def agent_deps():
         "generate_test_cases": generate_test_cases,
         "generate_glossary": generate_glossary,
         "generate_prioritization": generate_prioritization,
+        "suggest_project_description": suggest_project_description,
+        "build_rtm_rows": build_rtm_rows,
+        "generate_change_impact": generate_change_impact,
+        "generate_workshop_prep": generate_workshop_prep,
+        "process_meeting": process_meeting,
     }
 
 
@@ -2965,6 +2970,10 @@ if __name__ == "__main__":
                 jobs, proj_now, agent_deps(), repo_text, on_progress=_on_progress
             )
             progress.empty()
+            # A queue may have rewritten the description (draft_project_description).
+            # Bump unconditionally rather than inspecting which jobs ran: the widget
+            # simply re-reads project state, and a stale box is the worse failure.
+            proj_now["desc_version"] = proj_now.get("desc_version", 0) + 1
 
             lines = []
             if results:
@@ -3027,6 +3036,11 @@ if __name__ == "__main__":
                             reply = f"'{value}' isn't a valid status. Choose from: {', '.join(PROJECT_STATUSES)}."
                         else:
                             proj_now[field] = value
+                            # The description text area is keyed on this counter.
+                            # Without the bump Streamlit keeps rendering the old
+                            # text, so ScopeBot reports success while the box on
+                            # screen never changes — which reads as "it ignored me".
+                            proj_now["desc_version"] = proj_now.get("desc_version", 0) + 1
                             reply = f"Updated the project {field}."
                     else:
                         reply = f"I can't update '{field}'."

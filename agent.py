@@ -37,6 +37,14 @@ JOB_ACTIONS = [
     "generate_test_cases",
     "generate_glossary",
     "generate_prioritization",
+    # Every module the app exposes should be reachable from chat. Anything
+    # missing here is not "ScopeBot declining" to the user — it is a capability
+    # that silently does not exist, which is how "update the RTM" failed.
+    "draft_project_description",
+    "build_rtm",
+    "generate_change_impact",
+    "generate_workshop_prep",
+    "process_meeting",
 ]
 
 EDITABLE_FIELDS = ["description", "client", "status"]
@@ -146,8 +154,13 @@ AGENT_SYSTEM_PROMPT = (
     "work. You can both answer questions AND do the work directly using your tools.\n\n"
     "Choosing what to do:\n"
     "- The user asks you to produce or change something ('draft a BRD', 'update the BRD and "
-    "write stories for it', 'find the gaps') -> queue_jobs.\n"
-    "- The user asks to set the project description, client or status -> update_project_field.\n"
+    "write stories for it', 'find the gaps', 'update the RTM') -> queue_jobs.\n"
+    "- The user asks you to write the project description FROM the documents ('review the BRD "
+    "and update the project description') -> queue_jobs with draft_project_description. You "
+    "cannot see document contents yourself, only their filenames, so never write a description "
+    "from guesswork; that job reads the documents and drafts it.\n"
+    "- The user dictates a literal value to store ('set the client to Acme', 'mark this project "
+    "On Hold') -> update_project_field.\n"
     "- The request is genuinely ambiguous -> ask_clarifying_question. Prefer asking over "
     "guessing: every generator overwrites the previous result for that module, so a wrong guess "
     "destroys work.\n"
@@ -198,6 +211,11 @@ def describe_job(job):
             "generate_test_cases": "Generate test cases from the stories",
             "generate_glossary": "Build the business glossary",
             "generate_prioritization": "Prioritize requirements (MoSCoW)",
+            "draft_project_description": "Draft the project description from the documents",
+            "build_rtm": "Build the traceability matrix",
+            "generate_change_impact": "Assess change request impact",
+            "generate_workshop_prep": "Draft workshop prep",
+            "process_meeting": "Process meeting notes",
         }.get(action, action)
     if job.get("input_source") == "previous_step":
         label += " (using the previous step's output)"
@@ -326,6 +344,75 @@ def run_jobs(jobs, proj, deps, repository_text, on_progress=None):
                     results.append(f"{len(items)} requirement(s) prioritized.")
                 else:
                     errors.append(f"Step {i} (prioritization) returned nothing.")
+                    break
+
+            elif action == "draft_project_description":
+                drafted = deps["suggest_project_description"](source_text)
+                if drafted and drafted.get("description"):
+                    proj["description"] = drafted["description"]
+                    # Only fill the client if it's currently blank — the user may
+                    # have typed the real one, and a document's guess shouldn't
+                    # silently overwrite it.
+                    if drafted.get("client") and not proj.get("client"):
+                        proj["client"] = drafted["client"]
+                    results.append("Project description drafted from the documents.")
+                    previous_output = drafted["description"]
+                else:
+                    errors.append(f"Step {i} (project description) returned nothing.")
+                    break
+
+            elif action == "build_rtm":
+                # Pure Python, no AI call: links what's already been generated.
+                rows = deps["build_rtm_rows"](proj)
+                if rows:
+                    proj["rtm_rows"] = rows
+                    results.append(f"Traceability matrix built: {len(rows)} row(s).")
+                else:
+                    errors.append(
+                        f"Step {i} (traceability matrix) produced no rows — it builds from user "
+                        "stories, and none exist yet."
+                    )
+                    break
+
+            elif action == "generate_change_impact":
+                if not instructions:
+                    errors.append(
+                        f"Step {i} (change impact) needs the change request itself, and none was given."
+                    )
+                    break
+                impact = deps["generate_change_impact"](instructions, source_text)
+                if impact:
+                    history = proj.get("change_impact_history", [])
+                    history.append({"request_text": instructions, "result": impact})
+                    proj["change_impact_history"] = history
+                    results.append(f"Change impact assessed: {impact.get('impact_level', 'unknown')} impact.")
+                else:
+                    errors.append(f"Step {i} (change impact) returned nothing.")
+                    break
+
+            elif action == "generate_workshop_prep":
+                prep = deps["generate_workshop_prep"](
+                    proj.get("description", ""), instructions, source_text
+                )
+                if prep:
+                    proj["workshop_prep"] = prep
+                    results.append(
+                        f"Workshop prep drafted: {len(prep.get('agenda', []))} agenda item(s), "
+                        f"{len(prep.get('questions', []))} question(s)."
+                    )
+                else:
+                    errors.append(f"Step {i} (workshop prep) returned nothing.")
+                    break
+
+            elif action == "process_meeting":
+                result = deps["process_meeting"](source_text)
+                if result:
+                    proj["meeting_result"] = result
+                    results.append(
+                        f"Meeting processed: {len(result.get('action_items', []))} action item(s)."
+                    )
+                else:
+                    errors.append(f"Step {i} (meeting notes) returned nothing.")
                     break
 
         except Exception as e:  # noqa: BLE001 - surfaced to the user, not swallowed
