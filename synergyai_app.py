@@ -44,6 +44,16 @@ MODEL_LABELS = {
     FAST_MODEL: "Haiku — faster & cheaper",
 }
 
+# Friendly column headings for the story table. Kept as a mapping rather than
+# renaming the schema itself: STORY_SCHEMA's keys are what the model fills in
+# and what generate_test_cases / build_rtm_rows read, so only the display layer
+# changes.
+STORY_COLUMN_LABELS = {
+    "requirement": "Requirement",
+    "user_story": "User Story",
+    "acceptance_criteria": "Acceptance Criteria",
+}
+
 STARTER_PROJECTS = ["Alpha-FinTech Migration", "Beta-Supply Chain Optimization", "Gamma-HR Platform Rollout"]
 PROJECT_STATUSES = ["Planning", "In Progress", "On Hold", "Complete"]
 
@@ -797,6 +807,23 @@ def call_structured_multimodal(system, content_blocks, tool_name, tool_descripti
 
 # --- File Parsing (reading uploads) ---
 
+# Output ceiling for the AI calls that return a *list* (stories, test cases,
+# glossary, MoSCoW, data dictionary, process maps). These were 2500-3000, which
+# an ordinary discovery document overruns: a four-page brief yields ~8 user
+# stories, and the test cases derived from them exceeded the cap, so
+# call_structured discarded the whole response and the Test Cases tab came back
+# empty with only a "ran out of room" message. (Discarding is deliberate — a
+# truncated tool call returns a partially built object that looks complete.)
+# Sonnet 4.6 and Haiku 4.5 both permit far more than this; the cap exists to
+# bound a runaway response, not to bound a normal one.
+MAX_OUTPUT_TOKENS_LIST = 16000
+
+# Test cases are generated in batches of this many stories. Raising the ceiling
+# above is not enough on its own: output grows with the story count, so a large
+# backlog would overflow any fixed cap. Batching makes the per-call output a
+# function of the batch size instead of the project size.
+STORIES_PER_TEST_CASE_BATCH = 5
+
 MAX_CHARS = 15000
 MAX_IMAGES_PER_DOC = 8       # cap vision calls per document — keeps cost/latency reasonable
 IMAGE_MAX_DIMENSION = 1200   # px, longest side — plenty for screenshots/diagrams, keeps payload small
@@ -1469,16 +1496,80 @@ def build_docx_table_from_df(title, df):
     return buf.getvalue()
 
 
+_MD_TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
+
+
+def _split_md_row(line):
+    """Splits one Markdown table row into cells, dropping the outer pipes."""
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|"):
+        line = line[:-1]
+    return [c.strip() for c in line.split("|")]
+
+
 def build_docx_from_markdown(title, markdown_text):
+    """Renders a Markdown draft to .docx.
+
+    Markdown tables become real Word tables. They used to fall through to the
+    plain-paragraph branch, so a generated BRD's requirements and sign-off
+    tables arrived in Word as literal rows of "| Name | Role | Signature |" —
+    the document a BA would hand to a client. Horizontal rules were landing as
+    a paragraph containing "---" for the same reason.
+    """
     def _strip_md_emphasis(text):
         return text.replace("**", "").replace("*", "").replace("~~", "")
 
     doc = Document()
     doc.add_heading(_strip_illegal_xml_chars(title), level=0)
-    for raw_line in markdown_text.split("\n"):
-        line = _strip_illegal_xml_chars(raw_line.strip())
+
+    lines = [_strip_illegal_xml_chars(raw.strip()) for raw in markdown_text.split("\n")]
+    i = 0
+    while i < len(lines):
+        line = lines[i]
         if not line:
+            i += 1
             continue
+
+        # A table is a header row followed by a |---|---| separator. Requiring
+        # the separator is what keeps ordinary prose containing a pipe from
+        # being swallowed as a one-row table.
+        if (
+            "|" in line
+            and i + 1 < len(lines)
+            and "|" in lines[i + 1]
+            and _MD_TABLE_SEPARATOR_RE.match(lines[i + 1])
+        ):
+            headers = _split_md_row(line)
+            body = []
+            j = i + 2
+            while j < len(lines) and lines[j] and "|" in lines[j]:
+                body.append(_split_md_row(lines[j]))
+                j += 1
+
+            table = doc.add_table(rows=1, cols=len(headers))
+            table.style = "Light Grid Accent 1"
+            for col, text in enumerate(headers):
+                cell = table.rows[0].cells[col]
+                cell.text = _strip_md_emphasis(text)
+                for para in cell.paragraphs:
+                    for run in para.runs:
+                        run.bold = True
+            for row_cells in body:
+                cells = table.add_row().cells
+                # Rows the model emits are not always the header's width; pad or
+                # trim rather than raising IndexError mid-export.
+                for col in range(len(headers)):
+                    cells[col].text = _strip_md_emphasis(row_cells[col]) if col < len(row_cells) else ""
+            doc.add_paragraph("")
+            i = j
+            continue
+
+        if set(line) <= {"-", "*", "_"} and len(line) >= 3:
+            i += 1  # horizontal rule
+            continue
+
         if line.startswith("#### "):
             doc.add_heading(_strip_md_emphasis(line[5:]), level=4)
         elif line.startswith("### "):
@@ -1493,6 +1584,8 @@ def build_docx_from_markdown(title, markdown_text):
             doc.add_paragraph(_strip_md_emphasis(re.sub(r"^\d+\.\s+", "", line)), style="List Number")
         else:
             doc.add_paragraph(_strip_md_emphasis(line))
+        i += 1
+
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -1591,7 +1684,15 @@ def generate_document(doc_type, context_text, user_suggestion):
         "You are a senior business analyst drafting professional project documentation. "
         "Write a well-structured, realistic first draft in Markdown. Use clear section headers. "
         "Where the source content doesn't cover something, write '[Needs stakeholder input]' "
-        "rather than inventing specifics."
+        "rather than inventing specifics. "
+        # Length guidance, not a token cap: left open-ended the model produced
+        # ~7,000-word drafts from a one-page brief, which took over two minutes
+        # and padded every standard section well past what the source supported.
+        # The cap stays high so nothing is ever truncated mid-sentence; this
+        # steers the draft to the length a BA would actually hand to a reviewer.
+        "Aim for roughly 1,200-2,000 words: a focused first draft, not an exhaustive one. "
+        "Cover what the source content actually supports rather than padding every standard "
+        "section — a short, well-evidenced section beats a long speculative one."
     ) + FORMATTING_GUIDANCE
     user_prompt = (
         f"Document type to draft: {doc_type}\n\n"
@@ -1599,7 +1700,7 @@ def generate_document(doc_type, context_text, user_suggestion):
         f"Source content / requirements notes to base this on:\n"
         f"{context_text if context_text.strip() else '(No source content provided — draft a generic template with clear placeholder sections.)'}"
     )
-    return call_text(system, user_prompt, max_tokens=2500)
+    return call_text(system, user_prompt, max_tokens=MAX_OUTPUT_TOKENS_LIST)
 
 
 def generate_data_dictionary(context_text, user_suggestion):
@@ -1620,7 +1721,7 @@ def generate_data_dictionary(context_text, user_suggestion):
     )
     result = call_structured(
         system, user_prompt, "submit_data_dictionary",
-        "Submit the structured data dictionary.", DATA_DICT_SCHEMA, max_tokens=3000,
+        "Submit the structured data dictionary.", DATA_DICT_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
     return result.get("fields", []) if result else []
 
@@ -1650,7 +1751,7 @@ def generate_asis_tobe(context_text, user_suggestion):
     )
     result = call_structured(
         system, user_prompt, "submit_asis_tobe",
-        "Submit the structured As-Is / To-Be process map.", ASIS_TOBE_SCHEMA, max_tokens=3000,
+        "Submit the structured As-Is / To-Be process map.", ASIS_TOBE_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
     return result.get("steps", []) if result else []
 
@@ -1669,41 +1770,85 @@ def generate_stories(source_text):
     user_prompt = f"Source requirements/notes:\n\n{source_text}"
     result = call_structured(
         system, user_prompt, "submit_stories",
-        "Submit the generated user stories and acceptance criteria.", STORY_SCHEMA, max_tokens=2500,
+        "Submit the generated user stories and acceptance criteria.", STORY_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
     return result.get("stories", []) if result else []
 
 
+def _story_block(s):
+    # A blank row added via the story table's data_editor (num_rows="dynamic")
+    # fills unedited cells with a real NaN/None, which `s.get(k) or ''` doesn't
+    # catch (NaN is truthy) — that would send the literal text "nan" to the
+    # model as if it were real requirement text. _blank_or_value already exists
+    # for this exact NaN-vs-real-value distinction (used for table exports).
+    return (
+        f"Requirement: {_blank_or_value(s.get('requirement'))}\n"
+        f"User Story: {_blank_or_value(s.get('user_story'))}\n"
+        f"Acceptance Criteria: {_blank_or_value(s.get('acceptance_criteria'))}"
+    )
+
+
 def generate_test_cases(stories):
-    """Builds test cases from already-generated user stories/acceptance criteria."""
-    story_lines = []
-    for s in stories:
-        # A blank row added via the story table's data_editor (num_rows="dynamic")
-        # fills unedited cells with a real NaN/None, which `s.get(k) or ''` doesn't
-        # catch (NaN is truthy) — that would send the literal text "nan" to the
-        # model as if it were real requirement text. _blank_or_value already exists
-        # for this exact NaN-vs-real-value distinction (used for table exports).
-        story_lines.append(
-            f"Requirement: {_blank_or_value(s.get('requirement'))}\n"
-            f"User Story: {_blank_or_value(s.get('user_story'))}\n"
-            f"Acceptance Criteria: {_blank_or_value(s.get('acceptance_criteria'))}"
-        )
-    source_text, was_truncated = truncate("\n\n".join(story_lines))
-    if was_truncated:
-        st.caption(f"Story list was long — using the first {MAX_CHARS:,} characters.")
+    """Builds test cases from already-generated user stories/acceptance criteria.
+
+    Runs in batches of STORIES_PER_TEST_CASE_BATCH rather than one call for the
+    whole backlog. Each story yields several test cases, each with seven fields,
+    so output grows with the project — a single call overran its token ceiling
+    on an ordinary eight-story project and the entire response was discarded,
+    leaving the tab empty. Batching keeps each response small enough to finish,
+    and a batch that still fails costs only its own stories instead of all of
+    them.
+    """
+    stories = [s for s in stories if s]
+    if not stories:
+        return []
+
     system = (
         "You are a senior QA/business analyst writing test cases from user stories and their "
         "Gherkin acceptance criteria. For each story, write one or more test cases that verify "
         "its acceptance criteria — cover the happy path and, where the acceptance criteria imply "
         "one, at least one edge case. Only test what the acceptance criteria actually specify; "
-        "don't invent behavior."
+        "don't invent behavior. Set related_story to the story's Requirement label exactly as "
+        "given, so each test case can be traced back to it."
     ) + FORMATTING_GUIDANCE
-    user_prompt = f"User stories and acceptance criteria to derive test cases from:\n\n{source_text}"
-    result = call_structured(
-        system, user_prompt, "submit_test_cases",
-        "Submit the generated test cases.", TEST_CASE_SCHEMA, max_tokens=3000,
-    )
-    return result.get("test_cases", []) if result else []
+
+    batches = [
+        stories[i:i + STORIES_PER_TEST_CASE_BATCH]
+        for i in range(0, len(stories), STORIES_PER_TEST_CASE_BATCH)
+    ]
+    all_cases = []
+    failed_batches = 0
+
+    for batch in batches:
+        source_text, was_truncated = truncate("\n\n".join(_story_block(s) for s in batch))
+        if was_truncated:
+            st.caption(f"Story list was long — using the first {MAX_CHARS:,} characters.")
+        user_prompt = (
+            "User stories and acceptance criteria to derive test cases from:\n\n" + source_text
+        )
+        result = call_structured(
+            system, user_prompt, "submit_test_cases",
+            "Submit the generated test cases.", TEST_CASE_SCHEMA,
+            max_tokens=MAX_OUTPUT_TOKENS_LIST,
+        )
+        cases = result.get("test_cases", []) if result else []
+        if not cases:
+            failed_batches += 1
+            continue
+        all_cases.extend(cases)
+
+    # Each batch numbers its own cases from TC-1, so IDs collide across batches.
+    # Renumber once at the end — the RTM and the Jira/ADO exports both key off
+    # test_id, and duplicate IDs there are worse than renumbered ones.
+    for n, case in enumerate(all_cases, start=1):
+        case["test_id"] = f"TC-{n}"
+
+    if failed_batches and all_cases:
+        st.warning(
+            f"{failed_batches} of {len(batches)} story batches didn't produce test cases. "
+            "The rest are shown below — re-run to retry the missing ones."
+        )
+    return all_cases
 
 
 def generate_glossary(context_text):
@@ -1719,7 +1864,7 @@ def generate_glossary(context_text):
     user_prompt = f"Source content:\n\n{context_text if context_text.strip() else '(No source content provided.)'}"
     result = call_structured(
         system, user_prompt, "submit_glossary",
-        "Submit the extracted business glossary.", GLOSSARY_SCHEMA, max_tokens=2500,
+        "Submit the extracted business glossary.", GLOSSARY_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
     return result.get("terms", []) if result else []
 
@@ -1739,7 +1884,7 @@ def generate_prioritization(context_text):
     user_prompt = f"Source content:\n\n{context_text if context_text.strip() else '(No source content provided.)'}"
     result = call_structured(
         system, user_prompt, "submit_prioritization",
-        "Submit the MoSCoW prioritization.", PRIORITIZATION_SCHEMA, max_tokens=2500,
+        "Submit the MoSCoW prioritization.", PRIORITIZATION_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
     return result.get("items", []) if result else []
 
@@ -1769,7 +1914,7 @@ def generate_workshop_prep(project_description, focus_area, existing_context):
     )
     return call_structured(
         system, user_prompt, "submit_workshop_prep",
-        "Submit the workshop agenda and question list.", WORKSHOP_PREP_SCHEMA, max_tokens=2000,
+        "Submit the workshop agenda and question list.", WORKSHOP_PREP_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
 
 
@@ -1802,17 +1947,38 @@ def build_rtm_rows(proj):
 
     rows = []
     for s in stories:
-        req_label = s.get("requirement", "")
-        related_tests = [
-            tc.get("test_id", "") for tc in test_cases
-            if req_label and _label_overlap(req_label, tc.get("related_story", "")) >= RTM_MATCH_THRESHOLD
-        ]
-        prio = max(
-            prioritization,
-            key=lambda p: _label_overlap(req_label, p.get("requirement", "")),
-            default=None,
-        )
-        if prio and _label_overlap(req_label, prio.get("requirement", "")) < RTM_MATCH_THRESHOLD:
+        req_label = _blank_or_value(s.get("requirement"))
+        story_label = _blank_or_value(s.get("user_story"))
+        # Match a test case against the requirement label OR the user story text.
+        # generate_test_cases asks the model to echo the requirement label into
+        # related_story, but it is free text and often comes back phrased like
+        # the story instead ("As a user I want SSO..."), which shares almost no
+        # words with a terse requirement label ("Staff SSO authentication via
+        # Okta"). Scoring against both and taking the better one means a test
+        # case links on either phrasing rather than silently dropping out of the
+        # matrix — the RTM is the tab where a missing link is least visible.
+        related_tests = []
+        for tc in test_cases:
+            related = _blank_or_value(tc.get("related_story"))
+            if not related:
+                continue
+            score = max(
+                _label_overlap(req_label, related) if req_label else 0.0,
+                _label_overlap(story_label, related) if story_label else 0.0,
+            )
+            if score >= RTM_MATCH_THRESHOLD:
+                related_tests.append(tc.get("test_id", ""))
+        def _prio_score(p, _req=req_label, _story=story_label):
+            label = _blank_or_value(p.get("requirement"))
+            if not label:
+                return 0.0
+            return max(
+                _label_overlap(_req, label) if _req else 0.0,
+                _label_overlap(_story, label) if _story else 0.0,
+            )
+
+        prio = max(prioritization, key=_prio_score, default=None)
+        if prio and _prio_score(prio) < RTM_MATCH_THRESHOLD:
             prio = None
         rows.append({
             "requirement": req_label,
@@ -1847,7 +2013,7 @@ def generate_change_impact(change_request_text, existing_context):
     )
     return call_structured(
         system, user_prompt, "submit_change_impact",
-        "Submit the change impact assessment.", CHANGE_IMPACT_SCHEMA, max_tokens=2000,
+        "Submit the change impact assessment.", CHANGE_IMPACT_SCHEMA, max_tokens=MAX_OUTPUT_TOKENS_LIST,
     )
 
 
@@ -2735,7 +2901,12 @@ def ba_module():
         stories = proj.get("stories", [])
         if stories:
             st.markdown("### User Story Drafts")
-            story_df = pd.DataFrame(stories)
+            # Display the same friendly column labels the test case and RTM
+            # tables use — the raw schema keys (requirement/user_story/
+            # acceptance_criteria) were showing through here only.
+            story_df = pd.DataFrame(stories).reindex(
+                columns=["requirement", "user_story", "acceptance_criteria"], fill_value=""
+            ).rename(columns=STORY_COLUMN_LABELS)
             edited_df = st.data_editor(story_df, use_container_width=True, num_rows="dynamic", key=f"story_editor_{cp}")
 
             dl1, dl2 = st.columns(2)
@@ -2754,7 +2925,13 @@ def ba_module():
             with st.expander("Generate Test Cases from These Stories", expanded=False):
                 st.caption("Derives test cases straight from the acceptance criteria above — no re-typing.")
                 if st.button("Generate Test Cases", key=f"generate_tc_btn_{cp}"):
-                    story_records = edited_df.to_dict("records")
+                    # The table above is displayed with friendly labels, so map
+                    # back to the schema keys generate_test_cases reads. Without
+                    # this every field arrives blank and the model is asked to
+                    # write test cases for nothing.
+                    story_records = edited_df.rename(
+                        columns={v: k for k, v in STORY_COLUMN_LABELS.items()}
+                    ).to_dict("records")
                     if not story_records:
                         st.warning("Add at least one user story first.")
                     else:

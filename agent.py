@@ -356,7 +356,16 @@ def run_jobs(jobs, proj, deps, repository_text, on_progress=None):
                     if drafted.get("client") and not proj.get("client"):
                         proj["client"] = drafted["client"]
                     results.append("Project description drafted from the documents.")
-                    previous_output = drafted["description"]
+                    # Deliberately does NOT become previous_output. The
+                    # description is a 2-4 sentence summary, so a following step
+                    # set to 'previous_step' would generate from the summary
+                    # instead of the source documents -- measurably worse: the
+                    # same brief yielded 5 vague stories chained off the
+                    # description versus 10 specific ones off the repository,
+                    # losing the SSO, retention, duplicate-detection and
+                    # e-signature requirements entirely. Leaving previous_output
+                    # unset makes run_jobs fall back to the repository text,
+                    # which is always the richer source here.
                 else:
                     errors.append(f"Step {i} (project description) returned nothing.")
                     break
