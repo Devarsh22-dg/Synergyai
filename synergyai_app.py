@@ -1,4 +1,5 @@
 import os
+import json
 import io
 import re
 import html
@@ -10,6 +11,7 @@ from urllib.parse import urlparse, urljoin
 import requests
 from bs4 import BeautifulSoup
 import agent
+import db
 import streamlit as st
 import pandas as pd
 import anthropic
@@ -529,11 +531,81 @@ def default_project():
     }
 
 
+def current_username():
+    """The logged-in user, or None. Projects are stored per user."""
+    return st.session_state.get("username")
+
+
 def init_projects():
+    """Seeds the session from storage on first run.
+
+    Before 2026-12-02 this only ever built the hardcoded starter set, so every
+    page refresh silently discarded whatever the user had done — a project they
+    created, a client name, uploaded documents — and rebuilt the three starters
+    as though they had just arrived. The starters now appear only for an
+    account that genuinely has no saved projects.
+    """
     if "projects" not in st.session_state:
-        st.session_state["projects"] = {name: default_project() for name in STARTER_PROJECTS}
+        saved = db.load_projects(current_username())
+        if saved:
+            # Fill in any key added to default_project() since a row was
+            # written, so projects saved by an older version don't KeyError
+            # when a newer feature reads a key they predate.
+            merged = {}
+            for name, data in saved.items():
+                base = default_project()
+                base.update(data)
+                merged[name] = base
+            st.session_state["projects"] = merged
+        else:
+            st.session_state["projects"] = {name: default_project() for name in STARTER_PROJECTS}
+        st.session_state["_projects_snapshot"] = _projects_fingerprint(st.session_state["projects"])
+
     if "current_project" not in st.session_state:
-        st.session_state["current_project"] = STARTER_PROJECTS[0]
+        # Return them to the project they were last on, rather than dropping
+        # them onto a different project's data after a refresh.
+        last = db.get_pref(current_username(), "current_project")
+        st.session_state["current_project"] = (
+            last if last in st.session_state["projects"]
+            else next(iter(st.session_state["projects"]), STARTER_PROJECTS[0])
+        )
+
+
+def _projects_fingerprint(projects):
+    """Cheap change-detector so a save only runs when something actually changed.
+
+    Serialising the whole set each rerun is not free, but it is far cheaper
+    than writing, and a missed change here is data loss — which is the bug
+    this whole mechanism exists to fix.
+    """
+    try:
+        return json.dumps(projects, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        # Something unserialisable crept in: save rather than skip.
+        return None
+
+
+def persist_projects_if_changed():
+    """Called at the end of a run; writes only when something changed."""
+    user = current_username()
+    if not user or "projects" not in st.session_state:
+        return
+
+    cur = st.session_state.get("current_project")
+    if cur and cur != db.get_pref(user, "current_project"):
+        try:
+            db.set_pref(user, "current_project", cur)
+        except Exception:  # noqa: BLE001 - a lost preference is not worth an error banner
+            pass
+
+    fingerprint = _projects_fingerprint(st.session_state["projects"])
+    if fingerprint is not None and fingerprint == st.session_state.get("_projects_snapshot"):
+        return
+    try:
+        db.save_projects(user, st.session_state["projects"])
+        st.session_state["_projects_snapshot"] = fingerprint
+    except Exception as e:  # noqa: BLE001 - a failed save must be visible, never silent
+        st.sidebar.error(f"Couldn't save your project changes: {e}")
 
 
 def get_current_project_name():
@@ -3062,3 +3134,13 @@ if __name__ == "__main__":
             # Render the confirmation block immediately rather than making the
             # user send another message to see it.
             st.rerun()
+
+
+    # Persist at the very end of the run, after every widget and handler above
+    # has had its chance to mutate project state. Doing it here rather than at
+    # each mutation site means a feature added later is saved automatically
+    # instead of silently not being — which is how this broke originally.
+    #
+    # A run that calls st.rerun() skips this, which is fine: the rerun it
+    # triggers ends by passing through this same line.
+    persist_projects_if_changed()
