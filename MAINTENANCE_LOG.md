@@ -845,6 +845,61 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-04
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Confirmed no code has changed since last night's run: `git diff
+  b321a63..HEAD --stat` before tonight's entry showed only
+  `MAINTENANCE_LOG.md` touched.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv from `requirements.txt` and ran `python3 -m py_compile` on
+  all five modules (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) and `python3 evals/run_evals.py --dry-run` — both passed
+  clean (7 fixtures loaded, no API calls). An AST-based import scan of
+  `synergyai_app.py`, `agent.py`, and `theme.py` found every third-party
+  import (`anthropic`, `streamlit`, `pandas`, `requests`, `bs4`, `docx`,
+  `pptx`, `PIL`, `openpyxl`, `pypdf`) resolving to a pin in
+  `requirements.txt` — no drift. Grepped for stale `otp_email.py`
+  references repo-wide (outside this log's own history): none.
+- `evals/latest_report.md` (2026-12-03 02:07 UTC) shows all 7 fixtures at
+  or above threshold; `evals/LEARNED.md` still has no entries — no
+  confirmed repeated AI-output regression to act on.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API:
+  still stuck at run #75 (2026-10-15, `conclusion: failure`), nothing
+  since — the `schedule` trigger is still disabled per the 2026-10-15
+  decision. No change to that open item's status.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` skimmed) to a forked sub-review, specifically
+  tasked with finding anything genuinely new — not already among the
+  ~40 Open items above — and explicitly barred from opening
+  `auth.py`/`db.py`. It confirmed every pattern it noticed (the 2000-char
+  context pre-fills, the `clear_on_submit=True` form, the three
+  pre-`st.rerun()` success messages, the markdown-escaping sites, the
+  CSV-injection call sites, `generate_document`'s `""`/`None` ambiguity,
+  `agent.py`'s chaining gaps) already maps to an existing Open item.
+  Grepped for bare `except:`, `eval`/`exec`/`pickle`/`subprocess`/
+  `os.system`, and hardcoded secret literals: none found. One
+  sub-observation worth keeping in mind next time the 2026-11-19 job-
+  chaining item is actually decided (not a new item, not fixed tonight):
+  for a table-shaped document type (Data Dictionary / As-Is-To-Be),
+  `run_jobs`'s `generate_document` branch sets `previous_output` to the
+  Python dict-repr of each row (`"{'field_name': 'foo', ...}"`) rather
+  than readable text — functional, but ugly input for a chained AI call,
+  the same "what text should chain forward" question that item already
+  raises for the glossary/prioritization branches.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited by this session or the sub-review fork (the fork
+  confirmed it never opened `auth.py`/`db.py`).
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-03
 
 **Committed**
