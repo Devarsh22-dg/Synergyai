@@ -845,6 +845,53 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-05
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`7f209c3`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is unchanged since `b321a63` (2026-12-03) — now two quiet
+  nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv from `requirements.txt`. `python3 -m py_compile` on all five
+  modules and `python3 evals/run_evals.py --dry-run` both passed clean (7
+  fixtures loaded, no API calls). `pip list --format=freeze` confirmed
+  every installed version is an exact pin match for `requirements.txt` —
+  no drift. An AST-based import scan (done as part of tonight's review,
+  see below) also resolved every third-party import to a pin.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no entries
+  — no confirmed repeated AI-output regression to act on tonight.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API:
+  still stuck at run #75 (2026-10-15, `conclusion: failure`), nothing
+  since — consistent with the schedule trigger remaining disabled per the
+  2026-10-15 decision. No change to that open item's status.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` skimmed), plus a fresh `requirements.txt`-vs-
+  imports check, to a forked sub-review — explicitly barred from opening
+  `auth.py`/`db.py` and tasked with finding anything genuinely new, not
+  already among the ~40 Open items above. It found nothing new: every
+  pattern it noticed (chaining gaps in `run_jobs`, the `PROJECT_STATUSES`
+  dead-code duplicate, the `generate_document` `""`/`None` ambiguity, the
+  markdown-escaping sites, CSV/Excel-injection call sites, pre-`st.rerun()`
+  message loss, the SSRF guard's two unblocked IANA ranges, etc.) already
+  maps to an existing item. Grepped for bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded secret literals, `TODO`/
+  `FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py` references: none
+  found.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited by this session or the sub-review fork (the fork confirmed it
+  never opened `auth.py`/`db.py`).
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-04
 
 **Committed**
