@@ -843,6 +843,80 @@ only once it is actually decided.
   drift / contained security hygiene), so left for Devarsh's call rather
   than swept out unilaterally.
 
+- **Three more call sites of the already-open "ScopeBot's job executor
+  silently drops the 'previous step' chaining" item** (raised 2026-12-07,
+  extending the 2026-11-19 item). That item documents `agent.py`'s
+  `run_jobs()` failing to assign `previous_output` for `generate_glossary`
+  and `generate_prioritization`, and assigning it to the wrong value for
+  `analyze_gaps`. Verified directly tonight that three more success
+  branches have the identical gap: `generate_change_impact` (~line
+  396-397), `generate_workshop_prep` (~line 407-411), and `process_meeting`
+  (~line 419-422) never assign `previous_output` either — so a queued job
+  chained after any of these three (e.g. "assess this change request's
+  impact, then draft an updated BRD from that") silently falls back to the
+  raw repository text via the same `and previous_output:` fail-open guard,
+  with nothing indicating the requested chaining didn't happen. (`build_rtm`
+  has no text output to chain, and `draft_project_description` is already
+  documented as deliberately not chaining — neither is a new gap.) Same
+  fix-shape and same open design question (what text should chain forward
+  for each job type) the original item is already waiting on — not a new
+  decision, just more call sites to fold into that same one whenever it's
+  addressed.
+
+---
+
+## 2026-12-07
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`21723ee`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now four
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target) from
+  `requirements.txt`. `python3 -m py_compile` on all five modules and
+  `python3 evals/run_evals.py --dry-run` both passed clean (7 fixtures
+  loaded, no API calls). `pip list --format=freeze` plus an AST-based
+  import scan of `synergyai_app.py`/`agent.py`/`theme.py` confirmed every
+  third-party import resolves to an exact-match pin in `requirements.txt`
+  — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no entries
+  — no confirmed repeated AI-output regression to act on tonight.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API:
+  still stuck at run #75 (2026-10-15, `conclusion: failure`); confirmed by
+  reading `.github/workflows/nightly_evals.yml` directly that the
+  `schedule:` trigger remains deliberately disabled (`workflow_dispatch`
+  only, with a comment explaining why) per the 2026-10-15 decision. No
+  change to that open item's status.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` skimmed) to a forked sub-review, barred from
+  opening `auth.py`/`db.py`, tasked with finding anything genuinely new.
+  It found one new item (see Open items above): three more `run_jobs()`
+  call sites share the already-open `previous_output`-chaining gap.
+  Everything else it noticed — the 2000-char silent prefills,
+  `clear_on_submit=True`, CSV-injection export sites, markdown-echoed
+  filenames/change-request text, pre-`st.rerun()` message loss,
+  `generate_*` empty-vs-failure silence, `PROJECT_STATUSES` dead code, the
+  SSRF guard's two unblocked IANA ranges, missing success toasts on
+  several panels — already mapped to an existing Open item. It also
+  looked specifically for any zero-judgment-call safe fix (a clear bug
+  fixable in a few lines with no UX/product ambiguity) and found none.
+  Grepped for bare `except:`, `eval`/`exec`/`pickle`/`subprocess`/
+  `os.system`, hardcoded secret literals, `TODO`/`FIXME`/`XXX`/`HACK`
+  markers, and stale `otp_email.py` references: none found anywhere
+  outside this log's own history.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited by this session or the sub-review fork.
+
+One new item added to the Open items list tonight (see above); none
+resolved.
+
 ---
 
 ## 2026-12-06
