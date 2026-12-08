@@ -865,6 +865,54 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-08
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`09baee8`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now five
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target — the
+  container's default `python3` is 3.13) from `requirements.txt`.
+  `python3 -m py_compile` on all five modules and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls). `pip list --format=freeze` confirmed every installed
+  version is an exact pin match for `requirements.txt`; an AST-based
+  import scan of `synergyai_app.py` (plus a check that `agent.py`/
+  `theme.py` have zero imports) confirmed every third-party import
+  resolves to a pin — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no
+  entries — no confirmed repeated AI-output regression to act on
+  tonight.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` skimmed) to a forked sub-review, explicitly
+  barred from opening `auth.py`/`db.py` and tasked with finding anything
+  genuinely new, not already among the Open items above. It found
+  nothing new: the `run_jobs()` `previous_output`-chaining gaps, the
+  `PROJECT_STATUSES` dead-code duplicate, the truncation-without-notice
+  sites, and the zip-bomb/SSRF guard locations it checked all matched
+  already-tracked items exactly. Grepped for bare `except:`, `eval`/
+  `exec`/`pickle`/`subprocess`/`os.system`, hardcoded secret literals,
+  `TODO`/`FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py`
+  references: none found anywhere outside this log's own history.
+- Did not re-check the Nightly Evals GitHub Action tonight (no new
+  evidence expected since last night's confirmation it remains stuck at
+  run #75 with the schedule trigger deliberately disabled); no change to
+  that open item's status either way.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited by this session or the sub-review fork.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-07
 
 **Committed**
