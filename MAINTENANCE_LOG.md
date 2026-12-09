@@ -865,6 +865,54 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-09
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`9d98d62`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now six
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target — the
+  container's default `python3` is 3.13) from `requirements.txt`.
+  `python3 -m py_compile` on all five modules and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls). An AST-based import scan of `synergyai_app.py`/`agent.py`/
+  `theme.py` plus `pip list --format=freeze` confirmed every third-party
+  import resolves to an exact-match pin in `requirements.txt` — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no
+  entries — no confirmed repeated AI-output regression to act on
+  tonight.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` skimmed) to a forked sub-review, explicitly
+  barred from opening `auth.py`/`db.py` and tasked with finding anything
+  genuinely new, not already among the Open items above. It looked hard
+  for a zero-judgment-call safe fix (index-keyed delete buttons, PDF
+  `decrypt()` truthiness, RTM matching edge cases, chat-history trimming,
+  the Project Manager placeholder's unkeyed selectbox, form-key
+  collisions) and found none — every candidate was either correct on
+  inspection or needs a judgment call. It found no new item for the Open
+  list either: candidates it checked (CSV-injection export sites, the
+  three pre-`st.rerun()` message-loss sites, `previous_output`-chaining
+  gaps across every `agent.py` job type, the RTM's silent-drop of
+  unmatched test cases, `PROJECT_STATUSES` duplication) all mapped onto
+  existing entries. Grepped for bare `except:`, `eval`/`exec`/`pickle`/
+  `subprocess`/`os.system`, hardcoded secret literals, `TODO`/`FIXME`/
+  `XXX`/`HACK` markers, and stale `otp_email.py` references: none found
+  anywhere outside this log's own history.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited by this session or the sub-review fork.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-08
 
 **Committed**
