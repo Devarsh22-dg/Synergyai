@@ -865,6 +865,57 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-10
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`e788e5a`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now seven
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target — the
+  container's default `python3` is 3.13) from `requirements.txt`.
+  `python3 -m py_compile` on all five modules and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls). `pip list --format=freeze` plus a manual read of every
+  import against `requirements.txt` confirmed every third-party import
+  still resolves to an exact-match pin — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no
+  entries — no confirmed repeated AI-output regression to act on
+  tonight.
+- Did a full read-through of `agent.py` end to end and a targeted read of
+  `synergyai_app.py` (export helpers, PDF/image extraction, and a grep
+  sweep), explicitly avoiding `auth.py`/`db.py`, looking for anything
+  genuinely new and safe to fix, not already among the Open items above.
+  Specifically re-verified two candidates that read as suspicious in
+  isolation and confirmed both are already correct: `extract_pdf_with_
+  annotations`'s `if not unlocked:` check after `reader.decrypt("")`
+  (pypdf's `decrypt()` returns a `PasswordType` enum, not a bool —
+  `NOT_DECRYPTED` is falsy and correctly raises, `USER_PASSWORD`/
+  `OWNER_PASSWORD` are truthy and correctly don't), and
+  `build_docx_from_markdown`'s ragged-markdown-table handling (a body row
+  with more or fewer cells than the header row is explicitly padded/
+  trimmed by column index, not a crash risk). Everything else checked
+  (`run_jobs()`'s `previous_output` assignments including `analyze_gaps`'s
+  deliberate source-text passthrough, the Excel/CSV export helpers,
+  `build_docx_table_from_df`'s empty-dataframe path) mapped onto existing
+  Open items or was already correct. Grepped for bare `except:`, `eval`/
+  `exec`/`pickle`/`subprocess`/`os.system`, hardcoded secret literals,
+  `TODO`/`FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py`
+  references: none found anywhere outside this log's own history.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-09
 
 **Committed**
