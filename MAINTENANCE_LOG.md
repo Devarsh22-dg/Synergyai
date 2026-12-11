@@ -865,6 +865,59 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-11
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`25b463d`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now eight
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target — the
+  container's default `python3` is 3.13) from `requirements.txt`.
+  `python3 -m py_compile` on all three non-auth modules and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls). `pip list --format=freeze` plus an AST-based import scan of
+  `synergyai_app.py`/`agent.py`/`theme.py` confirmed every third-party
+  import still resolves to an exact-match pin in `requirements.txt` — no
+  drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no
+  entries — no confirmed repeated AI-output regression to act on
+  tonight.
+- Delegated a full end-to-end read-through of `synergyai_app.py` and
+  `agent.py` (`theme.py` in full) to a forked sub-review, explicitly
+  barred from opening `auth.py`/`db.py` and tasked with finding anything
+  genuinely new, not already among the Open items above. It found
+  nothing new: the `run_jobs()` `previous_output`-chaining gaps, the
+  pre-`st.rerun()` message-loss sites (line numbers have simply shifted
+  as the file grew), and the `PROJECT_STATUSES` duplication all mapped
+  onto already-tracked items. It actively investigated one candidate
+  that turned out not to be a bug: `extract_pptx_with_formatting`'s
+  table-cell loop has no merged-cell dedup, unlike the docx extractor's —
+  but a small test script against python-pptx's real behavior confirmed
+  a spanned pptx table cell's `.text` comes back empty (`''`), not
+  duplicated the way docx's identical-`Cell`-object merge behaves, so
+  there's nothing to dedupe. Separately confirmed via `gh api` that the
+  Nightly Evals GitHub Action remains exactly where the open item
+  describes it: stuck at run #75 (2026-10-15, failure), schedule trigger
+  deliberately disabled per the workflow file's own comment — no new
+  evidence, no change to that item's status. Grepped for bare `except:`,
+  `eval`/`exec`/`pickle`/`subprocess`/`os.system`, hardcoded secret
+  literals, `TODO`/`FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py`
+  references: none found anywhere outside this log's own history.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited by this session or the sub-review fork.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-10
 
 **Committed**
