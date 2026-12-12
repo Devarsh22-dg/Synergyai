@@ -865,6 +865,54 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-12
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's log-only commit
+  (`c1345c6`). Code (`synergyai_app.py`, `agent.py`, `auth.py`, `db.py`,
+  `theme.py`) is still unchanged since `b321a63` (2026-12-03) — now nine
+  quiet nights running with no app changes.
+- Fresh container again (no Python dependencies pre-installed); built a
+  scratch venv under `python3.11` (matching the pin target — the
+  container's default `python3` is 3.13) from `requirements.txt`, which
+  installed cleanly with no resolver conflicts. `python3 -m py_compile` on
+  all three non-auth modules and `python3 evals/run_evals.py --dry-run`
+  both passed clean (7 fixtures loaded, no API calls). `pip list
+  --format=freeze` plus an AST-based import scan of `synergyai_app.py`/
+  `agent.py`/`theme.py` confirmed every third-party import still resolves
+  to an exact-match pin in `requirements.txt` — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) shows all 7
+  fixtures at or above threshold; `evals/LEARNED.md` still has no
+  entries — no confirmed repeated AI-output regression to act on
+  tonight.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API:
+  still stuck at run #75 (2026-10-15, `conclusion: failure`), schedule
+  trigger still disabled — no change to that open item's status.
+- Read `theme.py` in full and grepped `synergyai_app.py`/`agent.py`/
+  `theme.py` for bare `except:`, `eval`/`exec`/`pickle`/`subprocess`/
+  `os.system`, hardcoded secret literals, debug flags, stray `print(`
+  calls, `TODO`/`FIXME`/`XXX`/`HACK` markers, and stale `otp_email.py`
+  references: none found. Spot-checked the `ANTHROPIC_API_KEY` lookup
+  path (`st.secrets`/`os.environ` fallback, ~line 659-680) against the
+  2026-08 malformed-secret history — unchanged and still correct. Did not
+  re-run a full forked end-to-end read-through of `synergyai_app.py`/
+  `agent.py` tonight: five consecutive such reviews (2026-12-07 through
+  2026-12-11) against this same unchanged code already came back with
+  nothing new, so another identical pass on identical code was judged
+  very low-yield relative to its cost; the lighter checks above still ran
+  in full.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-11
 
 **Committed**
