@@ -12,6 +12,7 @@ import requests
 from bs4 import BeautifulSoup
 import agent
 import db
+import domain_packs
 import streamlit as st
 import pandas as pd
 import anthropic
@@ -263,13 +264,25 @@ GAP_ANALYSIS_SCHEMA = {
                         "type": "string",
                         "enum": [
                             "Ambiguity", "Missing NFR", "Conflict",
-                            "Missing Stakeholder Input", "Scope Risk", "Other",
+                            "Missing Stakeholder Input", "Scope Risk",
+                            "Domain Expectation", "Other",
                         ],
                     },
                     "issue": {"type": "string", "description": "Specific description of the gap or ambiguity."},
+                    "source": {
+                        "type": "string",
+                        "enum": ["Source content", "Domain knowledge"],
+                        "description": (
+                            "Where this finding came from. 'Source content' means it is "
+                            "grounded in something present or notably absent in the documents "
+                            "themselves. 'Domain knowledge' means the applied domain pack led "
+                            "you to expect it and the documents are silent — a reader must be "
+                            "able to tell the two apart."
+                        ),
+                    },
                     "why_it_matters": {"type": "string", "description": "Why this needs to be resolved."},
                 },
-                "required": ["type", "issue", "why_it_matters"],
+                "required": ["type", "issue", "why_it_matters", "source"],
             },
         },
     },
@@ -545,6 +558,11 @@ def default_project():
         "prioritization": None,
         "rtm_rows": [],
         "change_impact_history": [],   # list of {"request_text","result"} — most recent last
+        # Domain knowledge applied to this project. The pack is standing
+        # knowledge for the field (see domain_packs.py); the notes are what
+        # the analyst knows about THIS engagement that no pack could.
+        "domain_pack": None,
+        "domain_notes": "",
     }
 
 
@@ -689,13 +707,44 @@ def current_model():
     return st.session_state.get("model", DEFAULT_MODEL)
 
 
+def domain_context():
+    """Domain background for the active project, for appending to a system prompt.
+
+    Returns "" when no project is active or no domain knowledge is set, so the
+    call wrappers can append it unconditionally.
+
+    Read from session state rather than passed as an argument on purpose. Every
+    generator would otherwise need a new parameter, agent.run_jobs would have to
+    thread it through, and the one that got missed would silently keep producing
+    domain-blind output -- the exact failure that is hard to notice, because the
+    result still looks plausible. Injecting it in the call wrappers instead means
+    a new generator gets it for free and cannot forget.
+
+    Returns empty outside Streamlit (the eval harness, qa/smoke_test.py), which
+    is correct: those exercise the generators without a project.
+    """
+    try:
+        projects = st.session_state.get("projects") or {}
+        proj = projects.get(st.session_state.get("current_project"))
+    except Exception:
+        return ""
+    if not isinstance(proj, dict):
+        return ""
+    try:
+        pack_block = domain_packs.pack_context_block(proj.get("domain_pack"))
+    except ValueError:
+        # An oversized pack must not take the whole app down mid-generation.
+        pack_block = ""
+    return pack_block + domain_packs.notes_context_block(proj.get("domain_notes"))
+
+
 def call_text(system, user_prompt, max_tokens=1500, model=None):
     client = get_client()
     try:
         resp = client.messages.create(
             model=model or current_model(),
             max_tokens=max_tokens,
-            system=system,
+            system=system + domain_context(),
             messages=[{"role": "user", "content": user_prompt}],
         )
         text = "".join(block.text for block in resp.content if block.type == "text")
@@ -716,7 +765,7 @@ def call_chat(system, messages, max_tokens=800, model=None):
         resp = client.messages.create(
             model=model or current_model(),
             max_tokens=max_tokens,
-            system=system,
+            system=system + domain_context(),
             messages=messages,
         )
         text = "".join(block.text for block in resp.content if block.type == "text")
@@ -741,7 +790,7 @@ def call_chat_with_tools(system, messages, tools, max_tokens=2000, model=None):
         resp = client.messages.create(
             model=model or current_model(),
             max_tokens=max_tokens,
-            system=system,
+            system=system + domain_context(),
             messages=messages,
             tools=tools,
         )
@@ -763,7 +812,7 @@ def call_structured(system, user_prompt, tool_name, tool_description, schema, ma
         resp = client.messages.create(
             model=model or current_model(),
             max_tokens=max_tokens,
-            system=system,
+            system=system + domain_context(),
             messages=[{"role": "user", "content": user_prompt}],
             tools=[{"name": tool_name, "description": tool_description, "input_schema": schema}],
             tool_choice={"type": "tool", "name": tool_name},
@@ -798,7 +847,7 @@ def call_structured_multimodal(system, content_blocks, tool_name, tool_descripti
         resp = client.messages.create(
             model=model or current_model(),
             max_tokens=max_tokens,
-            system=system,
+            system=system + domain_context(),
             messages=[{"role": "user", "content": content_blocks}],
             tools=[{"name": tool_name, "description": tool_description, "input_schema": schema}],
             tool_choice={"type": "tool", "name": tool_name},
@@ -1671,7 +1720,13 @@ def analyze_gaps(text, notes=None):
         "non-functional requirements (performance, security, availability, etc.), stakeholder "
         "conflicts, and scope risks. Be specific and ground every finding in something actually "
         "present (or notably absent) in the text — do not invent details. If the text is sparse, "
-        "it's fine to return fewer findings."
+        "it's fine to return fewer findings.\n\n"
+        "If a DOMAIN BACKGROUND section is supplied below, use it as a checklist of what a "
+        "practitioner in this field would expect to see addressed, and raise what the source "
+        "material is silent on. Type those findings 'Domain Expectation' and set source to "
+        "'Domain knowledge'. Set source to 'Source content' for everything you found in the "
+        "documents themselves. Never present a domain expectation as though the documents "
+        "stated it — phrase it as something to confirm with the client."
     ) + FORMATTING_GUIDANCE
     user_prompt = f"Analyze the following content:\n\n{truncated_text}"
     if notes and notes.strip():
@@ -2321,6 +2376,80 @@ def ba_module():
             st.caption("Add documents below, then you can draft this description from them.")
 
         st.markdown("---")
+        st.markdown("#### Domain Knowledge")
+        st.caption(
+            "A domain pack gives the AI the standing knowledge a BA who already works in this "
+            "field would bring — the processes, roles and compliance points that are typical — "
+            "so it reads your documents with an informed eye instead of generically. It is "
+            "applied to every tab for this project. It is background only: it never becomes a "
+            "stated fact about your client, and anything it raises is flagged as something to "
+            "confirm."
+        )
+
+        pack_options = [None]
+        pack_display = {None: "None — no domain pack applied"}
+        for industry, ids in domain_packs.packs_by_industry().items():
+            for pid in ids:
+                pack_options.append(pid)
+                pack_display[pid] = f"{industry} — {domain_packs.get_pack(pid)['name']}"
+
+        current_pack = proj.get("domain_pack")
+        if current_pack not in pack_options:
+            current_pack = None
+        proj["domain_pack"] = st.selectbox(
+            "Domain pack",
+            pack_options,
+            index=pack_options.index(current_pack),
+            format_func=lambda pid: pack_display[pid],
+            key=f"domain_pack_{cp}",
+        )
+
+        applied = domain_packs.resolve_pack(proj.get("domain_pack"))
+        if applied:
+            if applied["provenance"] == domain_packs.PROVENANCE_EXPERT:
+                st.success(
+                    f"Expert-verified pack — reviewed by {applied.get('verified_by') or 'a named reviewer'}."
+                )
+            else:
+                st.warning(
+                    "**AI-generated pack — not expert-reviewed.** It was written from general "
+                    "domain knowledge, it has not been checked by a practitioner, compliance "
+                    "officer or attorney, and it is not legal advice. Treat every compliance "
+                    "point as a question for the client's own compliance function. Verify "
+                    "before relying on any of it in a deliverable."
+                )
+            if len(applied["sources"]) > 1:
+                st.caption("Knowledge drawn from: " + " + ".join(applied["sources"]))
+            with st.expander(f"What's in the '{applied['name']}' pack", expanded=False):
+                st.markdown(f"**Field overview**\n\n{applied['overview']}")
+                st.markdown("**Use cases typical in this field**")
+                st.markdown("\n".join(f"- {i}" for i in applied["use_cases"]))
+                st.markdown("**Roles typical in this field**")
+                st.markdown("\n".join(f"- {i}" for i in applied["roles"]))
+                st.markdown("**Requirements commonly needed**")
+                st.markdown("\n".join(f"- {i}" for i in applied["default_requirements"]))
+                st.markdown("**Compliance points to confirm** (prompts, not findings)")
+                st.markdown("\n".join(f"- {i}" for i in applied["compliance_points"]))
+
+        proj["domain_notes"] = st.text_area(
+            "Project-specific domain notes",
+            value=proj.get("domain_notes", ""),
+            height=120,
+            key=f"domain_notes_{cp}",
+            max_chars=domain_packs.DOMAIN_NOTES_MAX_CHARS,
+            help=(
+                "What a pack cannot know: this client's existing systems, decisions already "
+                "ruled in or out, what a term means here, who the real decision-maker is. "
+                "Unlike a pack, this is treated as accurate about the client."
+            ),
+            placeholder=(
+                "e.g. Case management runs on an unsupported 2008 system that cannot be "
+                "modified. A mobile app is already ruled out by the sponsor. 'Case' here "
+                "means a single property, not a single complainant."
+            ),
+        )
+
+        st.markdown("---")
         st.markdown("#### Create a New Project")
         with st.form(key="new_project_form", clear_on_submit=True):
             new_name = st.text_input("New Project Name")
@@ -2722,8 +2851,30 @@ def ba_module():
             st.markdown("### Possible Gaps")
             if n_open == 0:
                 st.info("No significant gaps detected in this content.")
-            for q in result.get("open_questions", []):
+
+            questions = result.get("open_questions", [])
+            # Split by provenance so a reader can tell "your document contradicts
+            # itself" from "your field usually covers this and your document is
+            # silent". They warrant different conversations with the client, and
+            # conflating them is how a domain pack starts sounding like evidence.
+            # `source` is absent on analyses saved before packs existed; those are
+            # document-grounded by definition, so they fall through to the first list.
+            from_docs = [q for q in questions if q.get("source") != "Domain knowledge"]
+            from_domain = [q for q in questions if q.get("source") == "Domain knowledge"]
+
+            for q in from_docs:
                 st.warning(f"**{q.get('type', 'Issue')}:** {q.get('issue', '')}\n\n*Why it matters:* {q.get('why_it_matters', '')}")
+
+            if from_domain:
+                pack_name = domain_packs.pack_label(proj.get("domain_pack"))
+                st.markdown("#### Raised by domain knowledge, not by the documents")
+                st.caption(
+                    f"The **{pack_name}** pack expects these to be addressed and the source "
+                    "material is silent on them. They are prompts to confirm with the client, "
+                    "not findings about this project — the documents neither state nor deny them."
+                )
+                for q in from_domain:
+                    st.info(f"**{q.get('type', 'Domain Expectation')}:** {q.get('issue', '')}\n\n*Why it matters:* {q.get('why_it_matters', '')}")
 
         st.markdown("---")
         with st.expander("Prioritize Requirements (MoSCoW)", expanded=False):

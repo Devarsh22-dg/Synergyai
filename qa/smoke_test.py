@@ -35,6 +35,7 @@ sys.modules["streamlit"] = shim
 import synergyai_app as app  # noqa: E402
 import agent  # noqa: E402
 import db  # noqa: E402
+import domain_packs  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -791,6 +792,196 @@ def misc_checks():
         check(n, f)
 
 
+def domain_pack_checks():
+    """The domain knowledge layer.
+
+    Two failure modes here are worth more than the rest put together, because
+    both are silent. One is a pack rendering over the injection budget, which
+    truncates from the end and so drops exactly the compliance points that
+    justify the feature -- it happened during development and is why
+    pack_context_block raises instead of cutting. The other is the
+    anti-fabrication framing going missing from the injected block, which turns
+    informed drafting into confident invention with no visible symptom.
+    """
+    REQUIRED_KEYS = ("id", "name", "industry", "provenance", "overview",
+                     "use_cases", "roles", "default_requirements", "compliance_points")
+
+    def every_pack_is_well_formed():
+        packs = domain_packs.all_packs()
+        assert packs, "no packs defined"
+        for pid, pack in packs.items():
+            assert pack.get("id") == pid, f"{pid} id mismatch: {pack.get('id')}"
+            for key in REQUIRED_KEYS:
+                assert pack.get(key), f"{pid} missing or empty '{key}'"
+            for key in ("use_cases", "roles", "default_requirements", "compliance_points"):
+                assert isinstance(pack[key], list) and len(pack[key]) >= 5, \
+                    f"{pid} '{key}' should be a list of at least 5 items, got {pack[key]!r}"
+
+    def provenance_is_honest():
+        for pid, pack in domain_packs.all_packs().items():
+            prov = pack["provenance"]
+            assert prov in (domain_packs.PROVENANCE_AI, domain_packs.PROVENANCE_EXPERT), \
+                f"{pid} has provenance {prov!r}"
+            if prov == domain_packs.PROVENANCE_EXPERT:
+                assert pack.get("verified_by"), (
+                    f"{pid} claims expert-verified with no verified_by. A pack must name the "
+                    "human who reviewed it before it may claim review."
+                )
+
+    def extends_points_somewhere_real():
+        for pid, pack in domain_packs.all_packs().items():
+            parent = pack.get("extends")
+            if parent:
+                assert parent in domain_packs.BASE_PACKS, \
+                    f"{pid} extends {parent!r}, which is not a base pack"
+
+    def compliance_points_are_prompts_not_findings():
+        # Phrasing is the safeguard that keeps a pack from reading like an
+        # audit result. "Confirm X" invites a conversation; "The system must X"
+        # asserts a finding about a client nobody has spoken to yet.
+        for pid, pack in domain_packs.all_packs().items():
+            for point in pack["compliance_points"]:
+                assert point.startswith("Confirm "), \
+                    f"{pid} compliance point should start with 'Confirm ': {point!r}"
+
+    def every_pack_renders_within_budget():
+        # pack_context_block raises rather than truncating; this proves no
+        # shipped pack trips it.
+        for pid in domain_packs.all_packs():
+            block = domain_packs.pack_context_block(pid)
+            assert block, f"{pid} rendered an empty block"
+            assert len(block) <= domain_packs.PACK_CONTEXT_MAX_CHARS, (pid, len(block))
+
+    def oversized_pack_raises_rather_than_truncating():
+        pid = next(iter(domain_packs.all_packs()))
+        try:
+            domain_packs.pack_context_block(pid, max_chars=200)
+        except ValueError:
+            return
+        raise AssertionError(
+            "an oversized pack was silently truncated; the compliance points sit "
+            "last in the block and would have been the part dropped"
+        )
+
+    def block_carries_the_anti_fabrication_framing():
+        for pid in domain_packs.all_packs():
+            block = domain_packs.pack_context_block(pid)
+            assert "NOT evidence about this client" in block, pid
+            assert "NEVER state anything from this section as a fact" in block, pid
+            assert "the source content wins" in block, pid
+
+    def no_pack_means_no_block():
+        assert domain_packs.pack_context_block(None) == ""
+        assert domain_packs.pack_context_block("") == ""
+        assert domain_packs.pack_context_block("not_a_real_pack") == ""
+
+    def inheritance_merges_and_dedupes():
+        base = domain_packs.BASE_PACKS["nyc_agency_baseline"]
+        child = domain_packs.PACKS["nyc_dob"]
+        resolved = domain_packs.resolve_pack("nyc_dob")
+        # The agency's own items come first, the baseline's follow.
+        assert resolved["use_cases"][0] == child["use_cases"][0], resolved["use_cases"][:2]
+        for point in base["compliance_points"]:
+            assert point in resolved["compliance_points"], f"baseline point lost: {point}"
+        for point in child["compliance_points"]:
+            assert point in resolved["compliance_points"], f"agency point lost: {point}"
+        assert len(resolved["compliance_points"]) == len(set(resolved["compliance_points"])), \
+            "duplicate compliance points after merge"
+        assert resolved["sources"] == [child["name"], base["name"]], resolved["sources"]
+
+    def unverified_base_downgrades_a_verified_child():
+        # A pack is only as reviewed as its least-reviewed layer. Claiming
+        # otherwise would put an "expert-verified" badge on unreviewed text.
+        saved = domain_packs.PACKS["nyc_dob"].copy()
+        try:
+            domain_packs.PACKS["nyc_dob"]["provenance"] = domain_packs.PROVENANCE_EXPERT
+            domain_packs.PACKS["nyc_dob"]["verified_by"] = "Test Reviewer"
+            resolved = domain_packs.resolve_pack("nyc_dob")
+            assert resolved["provenance"] == domain_packs.PROVENANCE_AI, (
+                "a verified pack inheriting an ai-generated baseline must not stay "
+                f"expert-verified, got {resolved['provenance']}"
+            )
+        finally:
+            domain_packs.PACKS["nyc_dob"] = saved
+
+    def notes_block_behaviour():
+        assert domain_packs.notes_context_block("") == ""
+        assert domain_packs.notes_context_block(None) == ""
+        block = domain_packs.notes_context_block("Runs on a 2008 system.")
+        assert "Runs on a 2008 system." in block
+        assert "PROJECT DOMAIN NOTES" in block
+        long = domain_packs.notes_context_block("z" * 99999)
+        assert len(long) < 99999 and "truncated" in long, len(long)
+
+    def project_carries_the_new_fields():
+        proj = app.default_project()
+        assert proj["domain_pack"] is None, proj["domain_pack"]
+        assert proj["domain_notes"] == "", proj["domain_notes"]
+
+    def domain_context_is_empty_without_a_project():
+        # The eval harness and this suite run the generators with no project.
+        # If this ever returns text, every eval score shifts for a reason
+        # nobody would connect to domain packs.
+        app.st.session_state.pop("projects", None)
+        app.st.session_state.pop("current_project", None)
+        assert app.domain_context() == "", app.domain_context()[:200]
+
+    def domain_context_picks_up_pack_and_notes():
+        proj = app.default_project()
+        proj["domain_pack"] = "nyc_parks"
+        proj["domain_notes"] = "Tree requests arrive via 311 only."
+        app.st.session_state["projects"] = {"P": proj}
+        app.st.session_state["current_project"] = "P"
+        try:
+            ctx = app.domain_context()
+            assert "Parks: Permits" in ctx, ctx[:300]
+            assert "Tree requests arrive via 311 only." in ctx, ctx[-400:]
+            assert "NOT evidence about this client" in ctx
+        finally:
+            app.st.session_state.pop("projects", None)
+            app.st.session_state.pop("current_project", None)
+
+    def every_api_wrapper_injects_domain_context():
+        # The whole design rests on the injection living in the call wrappers
+        # rather than in each generator. If a wrapper stops passing it, that
+        # module's output silently goes back to being domain-blind.
+        import inspect
+        src = inspect.getsource(app)
+        wrappers = ["call_text", "call_chat", "call_chat_with_tools",
+                    "call_structured", "call_structured_multimodal"]
+        for name in wrappers:
+            body = src.split(f"def {name}(", 1)[1].split("\ndef ", 1)[0]
+            assert "system=system + domain_context()" in body, \
+                f"{name} no longer injects domain_context() into its system prompt"
+
+    def gap_schema_separates_domain_findings():
+        props = app.GAP_ANALYSIS_SCHEMA["properties"]["open_questions"]["items"]
+        assert "Domain Expectation" in props["properties"]["type"]["enum"]
+        assert "source" in props["properties"], props["properties"].keys()
+        assert props["properties"]["source"]["enum"] == ["Source content", "Domain knowledge"]
+        assert "source" in props["required"], props["required"]
+
+    for n, f in [
+        ("every pack is well formed", every_pack_is_well_formed),
+        ("provenance is honest", provenance_is_honest),
+        ("extends points at a real base pack", extends_points_somewhere_real),
+        ("compliance points are prompts not findings", compliance_points_are_prompts_not_findings),
+        ("every pack renders within budget", every_pack_renders_within_budget),
+        ("oversized pack raises not truncates", oversized_pack_raises_rather_than_truncating),
+        ("block carries anti-fabrication framing", block_carries_the_anti_fabrication_framing),
+        ("no pack means no block", no_pack_means_no_block),
+        ("inheritance merges and dedupes", inheritance_merges_and_dedupes),
+        ("unverified base downgrades verified child", unverified_base_downgrades_a_verified_child),
+        ("project domain notes block", notes_block_behaviour),
+        ("project carries domain fields", project_carries_the_new_fields),
+        ("no project means no domain context", domain_context_is_empty_without_a_project),
+        ("domain context picks up pack and notes", domain_context_picks_up_pack_and_notes),
+        ("every api wrapper injects domain context", every_api_wrapper_injects_domain_context),
+        ("gap schema separates domain findings", gap_schema_separates_domain_findings),
+    ]:
+        check(n, f)
+
+
 def main():
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
@@ -809,6 +1000,8 @@ def main():
     agent_checks()
     print("\n== test case batching ==")
     batching_checks()
+    print("\n== domain knowledge packs ==")
+    domain_pack_checks()
     print("\n== misc ==")
     misc_checks()
 
