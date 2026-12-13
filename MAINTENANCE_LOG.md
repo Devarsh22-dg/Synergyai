@@ -863,6 +863,99 @@ only once it is actually decided.
   decision, just more call sites to fold into that same one whenever it's
   addressed.
 
+- **The dashboard's "Open Gaps (latest analysis)" metric conflates
+  document-grounded gaps with domain-pack-raised ones, unlike the gap
+  analysis panel itself** (raised 2026-12-13, after the domain-packs
+  feature landed directly on main the same day — commit `3b46340`, not
+  from this routine). `render_dashboard()` (`synergyai_app.py`, the
+  `col4.metric("Open Gaps (latest analysis)", open_gaps)` line) counts
+  `len(gap_result.get("open_questions", []))` with no filter on the new
+  `source` field, so a finding typed `"Domain Expectation"` (the pack
+  "expects this and the documents are silent" case) counts identically to
+  one actually grounded in the source material. The analysis panel right
+  below it deliberately splits these into two visually distinct sections
+  specifically so a reader can tell "your document contradicts itself"
+  from "your field usually covers this and your document is silent" — the
+  dashboard tile undoes that distinction for anyone who only glances at
+  the summary view. Not a bug in the new feature's core safety mechanism
+  (the anti-fabrication framing, provenance labeling and 84 of 85 new
+  smoke-test checks all look solid — see tonight's entry below), just a
+  UX consistency gap one layer up. Whether the tile should show two
+  numbers, a combined count with a caption, or stay as-is is a small
+  judgment call, so left for a decision rather than changed unilaterally.
+
+---
+
+## 2026-12-13
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: one substantive commit landed since last night's
+  log-only commit (`01ee35c`) — `3b46340`, "Give the agent domain
+  knowledge, so it reads documents like someone who knows the field,"
+  made directly by Devarsh (co-authored with Claude Opus 5 in an
+  interactive session), not by this nightly routine. It adds
+  `domain_packs.py` (industry/agency domain-knowledge packs injected into
+  every AI call's system prompt as clearly-labelled, non-authoritative
+  background) and wires it into `synergyai_app.py`'s five API call
+  wrappers, the gap-analysis schema/UI (a new `source` field splitting
+  "Source content" from "Domain knowledge" findings), and a new per-
+  project "Domain Knowledge" picker in the BA module. It also adds
+  `qa/smoke_test.py`, an offline test suite (no API key needed).
+- Reviewed the commit's diff and read `domain_packs.py` in full (790
+  lines). The anti-fabrication design is explicit and layered: the
+  injected block states it is reference knowledge and not evidence about
+  the client, compliance points are phrased as "Confirm ..." rather than
+  as findings, `pack_context_block` raises rather than silently
+  truncating if a pack exceeds its character budget (so the compliance
+  points, which sit last, can't be silently dropped), and an
+  expert-verified pack that `extends` an ai-generated baseline is
+  correctly downgraded to ai-generated as a whole. Did not touch
+  `auth.py`/`db.py`/`AUTH_ENABLED`/`check_access()`, and the diff doesn't
+  either.
+- Fresh container again; built a scratch venv under `python3.11` (the
+  container's default `python3` is 3.13) from `requirements.txt`, which
+  installed cleanly with no resolver conflicts. `domain_packs.py` and
+  `qa/smoke_test.py` add no new third-party imports (confirmed by an
+  AST-based import scan), so no `requirements.txt` drift from tonight's
+  commit. `python3 -m py_compile` on `synergyai_app.py`, `domain_packs.py`,
+  `agent.py`, `theme.py`, and `qa/smoke_test.py`, plus `python3
+  evals/run_evals.py --dry-run`, all passed clean (7 fixtures loaded, no
+  API calls).
+- Ran the new `qa/smoke_test.py` (uses a scratch temp DB, never touches a
+  real one): 84 of 85 checks passed, including 16 new domain-pack checks
+  ("every pack is well formed," "oversized pack raises not truncates,"
+  "block carries anti-fabrication framing," "every api wrapper injects
+  domain context," etc.) and all pre-existing persistence/agent/export
+  checks. The one failure, "allow public https URL," is an environment
+  artifact, not a real regression: confirmed directly that raw DNS
+  resolution for `example.com` fails in this container
+  (`socket.getaddrinfo` raises `gaierror: Name or service not known`, no
+  network path for outbound DNS here), which is exactly what
+  `_assert_public_url` would hit for *any* public hostname in this
+  sandbox — the SSRF-blocking checks that don't require resolving a real
+  public host all passed. Not evidence of a problem with the app or the
+  new feature.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still no entries) are unchanged — the Nightly Evals
+  GitHub Action is still the open, disabled item it already was; no
+  confirmed repeated AI-output regression to act on tonight.
+- Reviewed the new dashboard/gap-analysis interaction for a UX gap (see
+  new Open item added above) but found no other new issue worth flagging
+  beyond that one — in particular, old saved `gap_analysis` results from
+  before this feature (missing the new `source` key) render correctly
+  via the UI's `q.get("source") != "Domain knowledge"` fallback, so
+  there's no backward-compatibility break for existing projects.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not
+  opened or edited tonight.
+
+One new item added to the Open items list tonight (dashboard gap-count
+conflation above); none resolved.
+
 ---
 
 ## 2026-12-12
