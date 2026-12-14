@@ -886,6 +886,50 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-14
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's `ff1ef78` (the
+  2026-12-13 log-only commit). Code (`synergyai_app.py`, `agent.py`,
+  `domain_packs.py`, `theme.py`, `auth.py`, `db.py`) is unchanged since
+  `3b46340` (2026-12-13), which was already reviewed in full last night.
+- Fresh container again; built a scratch venv under `python3.11` from
+  `requirements.txt` (installed cleanly, no resolver conflicts).
+  `python3 -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content) and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls). An AST-based import scan across `synergyai_app.py`/
+  `agent.py`/`theme.py`/`domain_packs.py`/`qa/smoke_test.py` confirmed
+  every third-party import still resolves to an exact-match pin in
+  `requirements.txt` — no drift.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still no entries) are unchanged — no confirmed
+  repeated AI-output regression to act on tonight.
+- Checked the Nightly Evals GitHub Action directly via the GitHub API:
+  still stuck at run #75 (2026-10-15, `conclusion: failure`), same as
+  already tracked in the open item — no change to its status.
+- Ran the lighter hygiene grep sweep (bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded secrets, debug flags, stray
+  `print(` calls, `TODO`/`FIXME`/`XXX`/`HACK` markers, stale
+  `otp_email.py` references) across `synergyai_app.py`/`agent.py`/
+  `theme.py`/`domain_packs.py`: none found. Did not re-run a full forked
+  end-to-end read-through tonight — the only code change since the last
+  such pass (`3b46340`) was already read in full, line by line, last
+  night, with nothing new found beyond the one open item already logged
+  then, so repeating an identical pass over identical code was judged
+  very low-yield, the same call made 2026-12-12.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-13
 
 **Committed**
