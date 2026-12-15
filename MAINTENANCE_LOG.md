@@ -884,6 +884,74 @@ only once it is actually decided.
   numbers, a combined count with a caption, or stay as-is is a small
   judgment call, so left for a decision rather than changed unilaterally.
 
+- **Change Impact Analyzer never reads the project's document repository
+  directly, unlike the Documentation Generator and Story Creator tabs**
+  (raised 2026-12-15). The "Analyze Change Impact" handler
+  (`synergyai_app.py` ~lines 3224-3232) builds `existing_context` from only
+  `proj.get("extracted_text")` (whatever was last used in the Elicitation
+  Analysis tab) and `proj.get("stories")` (already-generated stories) —
+  never from `proj["documents"]` itself. A BA who has uploaded documents to
+  the repository but hasn't yet run "Analyze for Gaps" (so `extracted_text`
+  is still `""`) and hasn't generated stories gets `existing_context` as
+  empty, silently falling back to the system prompt's "assess the change
+  request on its own" path — a much weaker analysis than a project with
+  real documents loaded would suggest is happening. Whether this is a bug
+  (should also read `proj["documents"]` like the other tabs) or intentional
+  scope (the tab's own caption says it checks "against this project's
+  requirements/stories," not raw source documents) is a real judgment call,
+  so left for a decision rather than changed unilaterally.
+
+---
+
+## 2026-12-15
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's `5e46b1e`
+  (2026-12-14 log-only commit). Code (`synergyai_app.py`, `agent.py`,
+  `domain_packs.py`, `theme.py`, `auth.py`, `db.py`) is unchanged since
+  `3b46340` (2026-12-13), confirmed via `git log 3b46340..HEAD -- <those
+  files>` returning empty.
+- Fresh container; built a scratch venv under `python3.11` from
+  `requirements.txt` (installed cleanly, no resolver conflicts). `python3
+  -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content) and `python3
+  evals/run_evals.py --dry-run` both passed clean (7 fixtures loaded, no
+  API calls).
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC, all 7
+  fixtures at/above threshold the last time the harness actually ran) and
+  `evals/LEARNED.md` (still no entries) are unchanged — no confirmed
+  repeated AI-output regression to act on tonight. The Nightly Evals
+  GitHub Action remains the already-tracked open item (stuck failing since
+  2026-08-19); not re-verified tonight since nothing about it has changed
+  and it's not a nightly-routine fix.
+- Did a fresh, independent full read-through of `synergyai_app.py` (3,514
+  lines) and `requirements.txt` myself rather than relying on the last two
+  nights' "already reviewed" notes, specifically to check for anything new.
+  Found one new suggestion-only item (Change Impact Analyzer repository
+  gap, added above). No new safe/mechanical fix found — everything else
+  observed either duplicates an already-open item or is itself a judgment
+  call, not a one-line patch.
+- AST-based import scan across `synergyai_app.py`/`agent.py`/`theme.py`/
+  `domain_packs.py` confirmed every third-party import still resolves to
+  an exact-match pin in `requirements.txt` — no drift.
+- Hygiene grep sweep (bare `except:`, `eval`/`exec`/`pickle`/`subprocess`/
+  `os.system`, hardcoded secrets, debug flags, stray `print(` calls,
+  `TODO`/`FIXME`/`XXX`/`HACK` markers, stale `otp_email.py` references):
+  none found.
+- Ran `qa/smoke_test.py`: 84/85 passed, same single failure as the last
+  two nights ("allow public https URL") — a DNS-sandbox artifact of this
+  container having no outbound DNS resolution, not a regression.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+One new item added to the Open items list tonight (Change Impact Analyzer
+repository gap above); none resolved.
+
 ---
 
 ## 2026-12-14
