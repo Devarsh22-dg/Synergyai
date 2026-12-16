@@ -903,6 +903,54 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-16
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's `145c18e`
+  (2026-12-15 log-only commit). Code (`synergyai_app.py`, `agent.py`,
+  `domain_packs.py`, `theme.py`, `auth.py`, `db.py`) is unchanged since
+  `3b46340` (2026-12-13), confirmed via `git log 3b46340..HEAD -- <those
+  files>` returning empty.
+- Fresh container; built a scratch venv under `python3.11` from
+  `requirements.txt` (installed cleanly, no resolver conflicts). `python3
+  -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content), `python3
+  evals/run_evals.py --dry-run` (7 fixtures loaded, no API calls), and
+  `qa/smoke_test.py` (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as the last several nights (no outbound DNS
+  resolution in this container) — not a regression.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still no entries) are unchanged — no confirmed
+  repeated AI-output regression to act on tonight. Checked the Nightly
+  Evals GitHub Action directly via the GitHub API: still stuck at run #75
+  (2026-10-15, `conclusion: failure`), no new runs since — same status as
+  the already-tracked open item, no change.
+- Did not repeat a full line-by-line read-through of `synergyai_app.py`
+  tonight: the code is byte-for-byte identical to what got a fresh,
+  independent full read two nights ago (2026-12-15), which itself followed
+  the full review the domain-packs commit got on 2026-12-13. Re-reading
+  unchanged code a third time was judged very low-yield, the same call
+  made on 2026-12-14. Instead ran the lighter hygiene grep sweep (bare
+  `except:`, `eval`/`exec`/`pickle`/`subprocess`/`os.system`, hardcoded
+  secrets, debug `print(` calls, `TODO`/`FIXME`/`XXX`/`HACK` markers, stale
+  `otp_email.py` references) across `synergyai_app.py`/`agent.py`/
+  `theme.py`/`domain_packs.py`: none found. An AST-based import scan
+  across the same files plus `qa/smoke_test.py` confirmed every
+  third-party import still resolves to an exact-match pin in
+  `requirements.txt` — no drift.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-15
 
 **Committed**
