@@ -903,6 +903,56 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-23
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's `9611f8b`
+  (2026-12-22 log-only commit). Code (`synergyai_app.py`, `agent.py`,
+  `domain_packs.py`, `theme.py`, `auth.py`, `db.py`, `requirements.txt`) is
+  still unchanged since `3b46340` (2026-12-12), confirmed via `git log
+  3b46340..HEAD -- <those files>` returning empty — 13 quiet nights in a
+  row now.
+- Fresh container; built a scratch venv under `python3.13` (no `python3.11`
+  available in this container) from `requirements.txt` — installed cleanly,
+  no resolver conflicts. `python3 -m py_compile` on all six modules
+  (including `auth.py`/`db.py`, compile-only, not opened/edited for
+  content), `python3 evals/run_evals.py --dry-run` (7 fixtures loaded, no
+  API calls), and `qa/smoke_test.py` (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as every recent night (no outbound DNS resolution in
+  this container, traced directly tonight to `_assert_public_url`'s DNS
+  lookup failing) — not a regression.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still "No entries yet") are unchanged — no confirmed
+  repeated AI-output regression to act on tonight. The report staleness
+  itself is the already-open "Nightly Evals GitHub Action has been failing"
+  item; not re-raised.
+- Ran an independent hygiene grep sweep (bare `except:`, `eval`/`exec`/
+  `pickle`/`subprocess`/`os.system`, hardcoded secrets, stray `print(`
+  calls, `TODO`/`FIXME`/`XXX`/`HACK` markers, stale `otp_email.py`
+  references) across `synergyai_app.py`/`agent.py`/`domain_packs.py`/
+  `theme.py`/`qa/smoke_test.py`, plus an AST-based import scan against
+  `requirements.txt`, rather than relying on prior nights' findings — both
+  came back clean: no stale `otp_email.py` references anywhere outside this
+  log's own history, and every third-party import resolves to an
+  exact-match pin, no drift.
+- Code is byte-for-byte unchanged since the last several independent full
+  read-throughs (2026-12-13 domain-packs read, 2026-12-15 full
+  read-through, 2026-12-17 sub-agent full read-through), so a repeat full
+  line-by-line review was judged very low-yield again tonight, the same
+  call made on each of the last several nights.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-22
 
 **Committed**
