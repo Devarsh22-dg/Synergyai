@@ -903,6 +903,58 @@ only once it is actually decided.
 
 ---
 
+## 2026-12-29
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits since last night's `d6f7b6c`
+  (2026-12-28 log-only commit). Code (`synergyai_app.py`, `agent.py`,
+  `domain_packs.py`, `theme.py`, `auth.py`, `db.py`, `requirements.txt`) is
+  still unchanged since `3b46340` (2026-12-12), confirmed via `git log
+  3b46340..HEAD -- <those files>` and `git diff 3b46340..HEAD -- <those
+  files>` both returning empty — 17 quiet nights in a row now.
+- Fresh container; this one actually had `python3.11` available (unlike the
+  last several nights, which fell back to 3.13). Built a scratch venv under
+  3.11, matching CI/`requirements.txt`'s target, and installed cleanly with
+  no resolver conflicts. `python3 -m py_compile` on `synergyai_app.py`,
+  `agent.py`, `domain_packs.py`, `theme.py`, `auth.py`, `db.py` (the last two
+  compile-only, not opened/edited for content), `python3 evals/run_evals.py
+  --dry-run` (7 fixtures loaded, no API calls), and `qa/smoke_test.py`
+  (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as every recent night (no outbound DNS resolution in
+  this container) — not a regression.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still "No entries yet") are unchanged — no confirmed
+  repeated AI-output regression to act on tonight. The report staleness is
+  the already-open "Nightly Evals GitHub Action has been failing" item; not
+  re-raised.
+- Ran an independent hygiene pass using a tool not used on recent nights:
+  `pyflakes` against `synergyai_app.py`, `agent.py`, `domain_packs.py`,
+  `theme.py` (the four non-security-critical modules) — zero warnings, so no
+  unused imports, undefined names, or unused local bindings anywhere in
+  those files. Also re-ran the AST-based import scan against
+  `requirements.txt` (`PIL`, `anthropic`, `bs4`, `docx`, `openpyxl`,
+  `pandas`, `pptx`, `pypdf`, `requests`, `streamlit`,
+  `streamlit_authenticator` — every third-party import resolves to an
+  exact-match pin, no drift either direction).
+- Code is byte-for-byte unchanged since the last several independent full
+  read-throughs (2026-12-13 domain-packs read, 2026-12-15 full
+  read-through, 2026-12-17 sub-agent full read-through), so a repeat full
+  line-by-line review was judged very low-yield again tonight — same call
+  made on each of the last several nights. `pyflakes` was chosen instead as
+  a cheap, different-angle check that hadn't been run before.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+No new items added to the Open items list tonight; none resolved.
+
+---
+
 ## 2026-12-28
 
 **Committed**
