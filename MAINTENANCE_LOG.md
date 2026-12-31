@@ -23,6 +23,32 @@ reasoning trail stays intact.
 Carried forward until resolved. The routine adds to this list; remove an item
 only once it is actually decided.
 
+- **Pillow and pypdf — both used to parse untrusted user-uploaded files —
+  are pinned to versions with a combined 70 known CVEs fixed upstream**
+  (raised 2026-12-31). Ran `pip-audit` against `requirements.txt` for the
+  first time (no prior night had checked pinned versions against a CVE
+  database, only import-vs-pin drift). Result: `Pillow==12.3.0` (fix:
+  `13.0.0`) and `pypdf==6.16.2` (fix: `7.2.0`) account for all 70 findings;
+  every other pinned package (`streamlit`, `pandas`, `anthropic`,
+  `python-docx`, `python-pptx`, `openpyxl`, `requests`, `beautifulsoup4`,
+  `streamlit-authenticator`) came back clean. Worth flagging with above-
+  normal priority: both libraries sit directly on the untrusted-input path
+  (`Pillow` decodes every image extracted from an uploaded docx/pptx/pdf
+  before it reaches Claude's vision API; `pypdf` parses the raw bytes of
+  every uploaded PDF, including the embedded-image decompression path
+  already tracked as a separate open item above) — this is exactly the
+  attack surface a government/finance/healthcare-adjacent app should keep
+  current. Deliberately not bumped tonight: both are *major* version jumps
+  (12→13, 6→7), the `requirements.txt` header itself says to "bump them
+  deliberately, and re-run... the document parsing/export paths" check,
+  and this routine has no real sample documents or an API key to verify
+  image/PDF extraction still behaves correctly after a major bump — a
+  blind major-version upgrade of a core parsing dependency is outside what
+  a nightly routine should do unsupervised, even though the upgrade
+  command itself is one line per package. Needs Devarsh (or a session with
+  real test documents) to bump both and re-run the full parsing/export
+  path by hand before merging.
+
 - **ScopeBot's tool-calling is not yet verified against the live API** (raised
   2026-11-18, replacing the closed "ScopeBot cannot act on requests" item).
   The planner, queue executor, chaining, validation and failure handling are
@@ -900,6 +926,62 @@ only once it is actually decided.
   scope (the tab's own caption says it checks "against this project's
   requirements/stories," not raw source documents) is a real judgment call,
   so left for a decision rather than changed unilaterally.
+
+---
+
+## 2026-12-31
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: no new commits touching app code since `3b46340`
+  (2026-12-12) — 19 quiet nights in a row now.
+- Fresh container; `python3.11` was available this time. Built a scratch
+  venv under 3.11 (matching CI/`requirements.txt`'s target) from
+  `requirements.txt` — installed cleanly, no resolver conflicts.
+  `python3 -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content), `python3 evals/run_evals.py
+  --dry-run` (7 fixtures loaded, no API calls), and `qa/smoke_test.py`
+  (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as every recent night (no outbound DNS resolution in
+  this container) — not a regression.
+- `evals/latest_report.md` (still dated 2026-12-03 02:07 UTC) and
+  `evals/LEARNED.md` (still "No entries yet") are unchanged — no confirmed
+  repeated AI-output regression to act on tonight. The report staleness is
+  the already-open "Nightly Evals GitHub Action has been failing" item; not
+  re-raised.
+- Ran `pyflakes` against `synergyai_app.py`, `agent.py`, `domain_packs.py`,
+  `theme.py` (zero warnings) and `bandit` against the same four files for a
+  dedicated security-linter pass not run on prior nights — only 4 low-
+  severity `try/except: pass|continue` findings, all in the image-extraction
+  fallback paths (`.docx`/`.pptx` embedded-image collection), which are an
+  intentional best-effort skip-the-bad-image design, not a bug; no
+  medium/high findings.
+- New this tonight: ran `pip-audit` against `requirements.txt` — the pinned
+  versions had not previously been checked against a CVE database, only
+  checked for import-vs-pin drift. Found 70 known vulnerabilities, all in
+  `Pillow==12.3.0` and `pypdf==6.16.2` (every other pinned package came back
+  clean). Added as a new, above-normal-priority open item above rather than
+  bumped tonight — both are major-version jumps and both libraries sit
+  directly on the untrusted-upload parsing path, so this needs a deliberate
+  bump-and-reverify pass, not a nightly guess.
+- Code is byte-for-byte unchanged since the last several independent full
+  read-throughs (2026-12-13 domain-packs read, 2026-12-15 full
+  read-through, 2026-12-17 sub-agent full read-through) and the open items
+  list already covers everything found across those passes, so a repeat
+  full line-by-line review was judged very low-yield again tonight — same
+  call made on each of the last several nights. `pip-audit` and `bandit`
+  were run instead as two different-angle checks that hadn't been tried
+  before.
+- `auth.py`, `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened
+  or edited tonight.
+
+No code change tonight; one new item added to the Open items list (the
+Pillow/pypdf CVE finding above); none resolved.
 
 ---
 
