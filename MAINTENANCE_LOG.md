@@ -929,6 +929,55 @@ only once it is actually decided.
 
 ---
 
+## 2027-01-01
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: still no new commits touching app code since `3b46340`
+  (2026-12-12) — 20 quiet nights in a row now.
+- Built a scratch venv under Python 3.11 (matching CI/`requirements.txt`'s
+  target) from `requirements.txt` — installed cleanly, no resolver conflicts.
+  `python3 -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content), `python3 evals/run_evals.py
+  --dry-run` (7 fixtures loaded, no API calls), and `qa/smoke_test.py`
+  (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as every recent night (confirmed by reading the test:
+  it calls `_assert_public_url` against a real hostname, which needs outbound
+  DNS resolution this container doesn't have) — not a regression.
+- `evals/latest_report.md` and `evals/runs.jsonl` are both still dated
+  2026-12-03; `evals/LEARNED.md` still has no entries — no confirmed repeated
+  AI-output regression to act on tonight. Report/runs staleness is the
+  already-open "Nightly Evals GitHub Action has been failing" item; not
+  re-raised, and not a nightly-routine fix per that item's own note.
+- Confirmed `requirements.txt` still matches actual imports across all six
+  modules (checked via AST parse, not just a visual read) — no drift.
+- Ran one more independent review pass (a fresh sub-agent with no memory of
+  prior nights' findings, specifically hunting for off-by-one errors, bad
+  exception handling, KeyError/IndexError risk, string-formatting bugs, and
+  user-facing typos) to cross-check against the now very large open-items
+  backlog. It surfaced two things, both already tracked: the multi-
+  tool-use-block reply-overwrite bug in the ScopeBot chat handler
+  (`synergyai_app.py` ~line 3448-3486) is the same bug as the already-open
+  "ScopeBot's chat reply text is silently overwritten... if the model emits
+  more than one tool-use block" item (2026-12-02) — same lines, same root
+  cause, same two-branch failure scenario already described there — so not
+  re-raised as new, just independent confirmation the existing item is real
+  and still present. Its "minor note" on `agent.py`'s `PROJECT_STATUSES`
+  vs. `synergyai_app.py`'s own copy is likewise the same drift risk as the
+  already-open "`agent.py`'s module-level `PROJECT_STATUSES` constant... is
+  unreferenced dead code" item (2026-12-02), just restated — not re-raised
+  either. Good signal that the backlog is actually comprehensive at this
+  point, not that nothing's being checked.
+- No new open item added tonight; none resolved. `auth.py`, `db.py`,
+  `AUTH_ENABLED`, and `check_access()` were not opened or edited tonight.
+
+---
+
 ## 2026-12-31
 
 **Committed**
