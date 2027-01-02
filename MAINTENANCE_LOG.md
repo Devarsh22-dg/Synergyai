@@ -929,6 +929,64 @@ only once it is actually decided.
 
 ---
 
+## 2027-01-02
+
+**Committed**
+
+Nothing committed to app code tonight — only this log entry.
+
+**Worth knowing**
+
+- Pulled latest main: still no new commits touching app code since `3b46340`
+  (2026-12-12) — 21 quiet nights in a row now.
+- Fresh container; built a scratch venv under Python 3.11 (matching CI/
+  `requirements.txt`'s target) — installed cleanly, no resolver conflicts.
+  `python3 -m py_compile` on all six modules (including `auth.py`/`db.py`,
+  compile-only, not opened/edited for content), `python3 evals/run_evals.py
+  --dry-run` (7 fixtures loaded, no API calls), and `qa/smoke_test.py`
+  (84/85 passed) all came back clean.
+- The one smoke-test failure, "allow public https URL," is the same
+  DNS-sandbox artifact as every recent night (no outbound DNS resolution in
+  this container) — not a regression.
+- `evals/latest_report.md` (still dated 2026-12-03) and `evals/LEARNED.md`
+  (still no entries) are unchanged — no confirmed repeated AI-output
+  regression to act on tonight. Staleness is the already-open "Nightly Evals
+  GitHub Action has been failing" item; not re-raised.
+- Re-verified `requirements.txt` against actual imports via an AST parse
+  (not just a visual grep) across all six modules — every third-party
+  import (`PIL`, `anthropic`, `bs4`, `docx`, `openpyxl`, `pandas`, `pptx`,
+  `pypdf`, `requests`, `streamlit`, `streamlit_authenticator`) maps cleanly
+  to a pinned package. No drift.
+- Re-ran `pip-audit` against `requirements.txt` (same 70 findings as
+  2026-12-31, all in `Pillow==12.3.0`/`pypdf==6.16.2`) and, new tonight,
+  checked each finding's fix-version column plus PyPI's actual release
+  list for both packages — this refines, but doesn't change the decision
+  on, the existing open item just above: **Pillow** genuinely has no
+  intermediate release between `12.3.0` and the next one, `13.0.0` — the
+  fix really does require the major jump already described. **pypdf**,
+  however, has fixes spread across `6.17.0` through `6.21.4` that close
+  every one of its findings except one (`CVE-2026-150312`, fixed only in
+  `7.2.0`) — so most of pypdf's CVE exposure could in principle be closed
+  by a same-major-version bump (`6.16.2` → `6.21.4`) rather than the 6→7
+  jump the existing item describes for "both" libraries. Not acting on
+  this tonight: the existing item's actual reasoning for leaving it
+  open — no real sample PDFs or an API key available to this routine to
+  re-verify the parsing/export path after bumping — applies exactly the
+  same to a same-major five-minor-version jump as to a cross-major one, so
+  this doesn't change the "needs Devarsh or a session with real test
+  documents" conclusion, just gives a more precise menu of options for
+  whoever does that bump. Recorded here rather than editing the
+  2026-12-31 entry, per the append-only rule.
+- Grepped all four non-auth modules for doubled words and a list of common
+  English typos (a new-ish angle, not tried on recent nights) — nothing
+  found.
+- No new open item added tonight (one existing item's pypdf framing
+  refined by the note above, not changed); none resolved. `auth.py`,
+  `db.py`, `AUTH_ENABLED`, and `check_access()` were not opened or edited
+  tonight.
+
+---
+
 ## 2027-01-01
 
 **Committed**
